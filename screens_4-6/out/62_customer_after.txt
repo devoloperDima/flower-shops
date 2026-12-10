@@ -1,0 +1,13 @@
+=== Этап 6: «История заказов клиента» — С индексом idx_orders_customer ===
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT * FROM orders WHERE customer_id = 54321 ORDER BY due_at DESC;
+Sort  (cost=23.87..23.88 rows=5 width=385) (actual time=0.003..0.003 rows=5.00 loops=1)
+  Sort Key: due_at DESC
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=8
+  ->  Index Scan using idx_orders_customer on orders  (cost=0.42..23.81 rows=5 width=385) (actual time=0.002..0.002 rows=5.00 loops=1)
+        Index Cond: (customer_id = 54321)
+        Index Searches: 1
+        Buffers: shared hit=8
+Planning Time: 0.017 ms
+Execution Time: 0.007 ms

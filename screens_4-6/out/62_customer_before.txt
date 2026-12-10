@@ -1,0 +1,17 @@
+=== Этап 6: «История заказов клиента» — БЕЗ индекса idx_orders_customer (500 427 заказов) ===
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT * FROM orders WHERE customer_id = 54321 ORDER BY due_at DESC;
+Sort  (cost=10194.95..10194.96 rows=5 width=189) (actual time=9.996..10.860 rows=5.00 loops=1)
+  Sort Key: due_at DESC
+  Sort Method: quicksort  Memory: 25kB
+  Buffers: shared hit=6588
+  ->  Gather  (cost=1000.00..10194.89 rows=5 width=189) (actual time=2.371..10.855 rows=5.00 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=6588
+        ->  Parallel Seq Scan on orders  (cost=0.00..9194.39 rows=2 width=189) (actual time=2.411..8.183 rows=1.67 loops=3)
+              Filter: (customer_id = 54321)
+              Rows Removed by Filter: 166807
+              Buffers: shared hit=6588
+Planning Time: 0.039 ms
+Execution Time: 10.871 ms

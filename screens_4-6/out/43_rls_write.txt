@@ -1,0 +1,19 @@
+^D
+=== Этап 4: попытки изменить чужие данные (всё откатывается) ===
+--- менеджер manager.popova (магазины 1, 2): заказы магазина 5 и своего магазина 1
+SET
+UPDATE 0
+UPDATE 109
+RESET
+--- флорист florist.morozova (магазин 1): заявка на закупку для магазина 5 и для своего
+SET
+psql:43_rls_write.sql:14: ERROR:  new row violates row-level security policy for table "purchase_request"
+INSERT 0 1
+RESET
+--- продавец seller.semenov (магазины 1, 2): заказ в магазине 5 и отмена заказа
+SET
+psql:43_rls_write.sql:19: ERROR:  Нет доступа к магазину 5
+CONTEXT:  PL/pgSQL function fn_create_order(integer,text,text,order_kind,timestamp with time zone,jsonb,text,text,text,text,integer[]) line 12 at RAISE
+psql:43_rls_write.sql:20: ERROR:  Продавец не может перевести заказ в статус cancelled
+CONTEXT:  PL/pgSQL function trg_orders_status() line 30 at RAISE
+RESET

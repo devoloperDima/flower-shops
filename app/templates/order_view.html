@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="d-flex align-items-center gap-3 mb-2"><h4 class="mb-0">Заказ № {{ o.order_id }}</h4>
+<span class="badge fs-6 bg-{{ STATUS_COLOR[o.status] }}">{{ STATUS[o.status] }}</span>
+<span class="text-muted">{{ o.shop_name }} · {{ KIND[o.kind] }} · к {{ o.due_at|dt }}</span></div>
+<div class="row g-3">
+<div class="col-lg-7">
+  <div class="card p-3 mb-3"><h6>Состав</h6>
+  <table class="table table-sm"><thead><tr><th>Позиция</th><th>Кол-во</th><th>Цена</th><th>Сумма</th><th>Норматив сборки</th></tr></thead><tbody>
+  {% for i in items %}<tr><td>{{ i.name }}</td><td>{{ i.quantity }}</td><td>{{ i.unit_price|money }}</td><td>{{ i.sum|money }}</td><td>{{ i.minutes }} мин</td></tr>{% endfor %}
+  <tr class="fw-bold"><td colspan="3">Итого</td><td>{{ o.total|money }}</td><td>{{ items|sum(attribute='minutes') }} мин</td></tr></tbody></table>
+  {% if user.group in ('grp_florist','grp_manager','grp_admin') and o.status in ('new','accepted','assembling') %}
+  <h6>Что собрать (материалы списаны со склада)</h6>
+  <ul class="small mb-0">{% for m in recipe %}<li>{{ m.name }} — {{ m.qty|round(1) }} {{ m.unit }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  <div class="card p-3"><h6>История статусов</h6>
+  <table class="table table-sm mb-0"><tbody>{% for l in log %}<tr><td>{{ l.changed_at|dt }}</td><td>{{ STATUS[l.old_status] if l.old_status else '—' }} → <b>{{ STATUS[l.new_status] }}</b></td><td class="small text-muted">{{ l.short_name or l.db_user }}</td></tr>{% endfor %}</tbody></table></div>
+</div>
+<div class="col-lg-5">
+  <div class="card p-3 mb-3"><h6>Клиент и пожелания</h6>
+    <p class="mb-1">{{ o.customer }} · {{ o.customer_phone }}</p>
+    {% if o.delivery_address %}<p class="mb-1">Адрес: {{ o.delivery_address }}</p>{% endif %}
+    <p class="mb-1">Цветовая гамма: {{ o.color_palette or '—' }}</p>
+    <p class="mb-1">Исключить: {{ o.excluded or '—' }}</p>
+    <p class="mb-1">Открытка: {{ o.card_text or '—' }}</p>
+    <p class="mb-0">Пожелания: {{ o.wishes or '—' }}</p>
+  </div>
+  <div class="card p-3 mb-3"><h6>Исполнение</h6>
+    <p class="mb-1">Флорист: {{ o.florist or '—' }} · Курьер: {{ o.courier or '—' }}</p>
+    <p class="mb-1 small">Сборка: {{ o.assembly_started_at|dt or '—' }} — {{ o.assembly_finished_at|dt or '—' }}</p>
+    <p class="mb-2 small">Выполнен: {{ o.completed_at|dt or '—' }}</p>
+    {% if nxt %}<form method="post" class="d-flex flex-wrap gap-2"><input type="hidden" name="action" value="status">
+      {% for s in nxt %}<button name="status" value="{{ s }}" class="btn btn-sm {{ 'btn-outline-danger' if s == 'cancelled' else 'btn-flora' }}">{{ {'accepted':'Принять','assembling':'Начать сборку','ready':'Собран','delivering':'Передать курьеру','completed':'Выдан клиенту','cancelled':'Отменить'}[s] }}</button>{% endfor %}
+    </form>{% endif %}
+    {% if user.group in ('grp_admin','grp_manager') and o.status not in ('completed','cancelled') %}
+    <form method="post" class="row g-2 mt-2"><input type="hidden" name="action" value="assign">
+      <div class="col-5"><select name="florist_id" class="form-select form-select-sm"><option value="">флорист…</option>{% for e in florists %}<option value="{{ e.employee_id }}" {{ 'selected' if e.employee_id == raw.florist_id }}>{{ e.short_name }}</option>{% endfor %}</select></div>
+      {% if o.kind == 'delivery' %}<div class="col-4"><select name="courier_id" class="form-select form-select-sm"><option value="">курьер…</option>{% for e in couriers %}<option value="{{ e.employee_id }}" {{ 'selected' if e.employee_id == raw.courier_id }}>{{ e.short_name }}</option>{% endfor %}</select></div>{% endif %}
+      <div class="col-3"><button class="btn btn-sm btn-outline-secondary w-100">Назначить</button></div></form>
+    {% elif user.group == 'grp_seller' and o.kind == 'delivery' and o.status == 'ready' %}
+    <form method="post" class="row g-2 mt-2"><input type="hidden" name="action" value="assign"><input type="hidden" name="florist_id" value="{{ raw.florist_id or '' }}">
+      <div class="col-8"><select name="courier_id" class="form-select form-select-sm">{% for e in couriers %}<option value="{{ e.employee_id }}">{{ e.short_name }}</option>{% endfor %}</select></div>
+      <div class="col-4"><button class="btn btn-sm btn-outline-secondary w-100">Курьер</button></div></form>
+    {% endif %}
+  </div>
+  {% if o.status == 'completed' %}
+  <div class="card p-3 mb-3"><h6>Оценка клиента</h6>
+  {% if o.rating %}<p class="mb-2">{{ '★' * o.rating }}{{ '☆' * (5 - o.rating) }}</p>{% endif %}
+  {% if user.group in ('grp_admin','grp_manager','grp_seller') %}
+  <form method="post" class="row g-2"><input type="hidden" name="action" value="feedback">
+    <div class="col-3"><select name="rating" class="form-select form-select-sm">{% for i in range(5, 0, -1) %}<option {{ 'selected' if o.rating == i }}>{{ i }}</option>{% endfor %}</select></div>
+    <div class="col-6"><input name="comment" class="form-control form-control-sm" placeholder="Комментарий"></div>
+    <div class="col-3"><button class="btn btn-sm btn-outline-secondary w-100">Сохранить</button></div></form>{% endif %}
+  </div>{% endif %}
+  {% if user.group in ('grp_admin','grp_manager') %}
+  <form method="post" onsubmit="return confirm('Удалить заказ безвозвратно? Материалы активного заказа вернутся на склад.')"><input type="hidden" name="action" value="delete"><button class="btn btn-sm btn-outline-danger">Удалить заказ</button></form>{% endif %}
+</div></div>
+{% endblock %}

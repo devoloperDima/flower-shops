@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block content %}
+<h4>Профиль</h4>
+<div class="row g-3">
+  <div class="col-md-5"><div class="card p-3">
+    <p class="mb-1"><b>{{ user.name }}</b></p>
+    <p class="mb-1">Должность: {{ user.position }} · Роль: {{ ROLE_NAMES[user.group] }}</p>
+    {% if me %}<p class="mb-1">Телефон: {{ me.phone }} · E-mail: {{ me.email or '—' }}</p>
+    <p class="mb-0">Принят на работу: {{ me.hire_date.strftime('%d.%m.%Y') }}</p>{% endif %}
+  </div></div>
+  <div class="col-md-4"><div class="card p-3">
+    <h6>Смена пароля</h6>
+    <form method="post">
+      <input name="old" type="password" class="form-control mb-2" placeholder="Текущий пароль" required>
+      <input name="new" type="password" minlength="8" class="form-control mb-2" placeholder="Новый пароль" required>
+      <input name="new2" type="password" minlength="8" class="form-control mb-2" placeholder="Повтор" required>
+      <button class="btn btn-flora">Изменить</button>
+    </form>
+  </div></div>
+</div>
+{% endblock %}

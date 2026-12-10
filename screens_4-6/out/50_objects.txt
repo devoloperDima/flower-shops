@@ -1,0 +1,20 @@
+^D
+=== Этап 5: триггеры базы данных ===
++------------------+---------------------------+--------+------------------------+
+|     таблица      |          триггер          | когда  |        события         |
++------------------+---------------------------+--------+------------------------+
+| employee_shop    | employee_shop_city        | BEFORE | INSERT                 |
+| feedback         | feedback_check            | BEFORE | INSERT, UPDATE         |
+| order_item       | order_item_before         | BEFORE | DELETE, INSERT, UPDATE |
+| order_item       | order_item_after          | AFTER  | DELETE, INSERT, UPDATE |
+| orders           | orders_before_delete      | BEFORE | DELETE                 |
+| orders           | orders_staff_check        | BEFORE | INSERT, UPDATE         |
+| orders           | orders_status             | BEFORE | UPDATE                 |
+| orders           | orders_status_log         | AFTER  | INSERT, UPDATE         |
+| product_material | product_material_changed  | AFTER  | DELETE, INSERT, UPDATE |
+| purchase_request | purchase_request_defaults | BEFORE | INSERT, UPDATE         |
+| shop_product     | shop_product_availability | BEFORE | INSERT, UPDATE         |
+| stock_batch      | stock_batch_defaults      | BEFORE | INSERT                 |
+| stock_batch      | stock_batch_changed       | AFTER  | DELETE, INSERT, UPDATE |
++------------------+---------------------------+--------+------------------------+
+(13 rows)

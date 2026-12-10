@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block content %}
+<h4>Пользователи и группы доступа</h4>
+<div class="row g-3">
+<div class="col-lg-8"><div class="card p-3"><h6>Учётные записи</h6>
+<table class="table table-sm table-hover mb-0"><thead><tr><th>Логин</th><th>Сотрудник</th><th>Должность → группа</th><th>Хеш пароля</th><th>Последний вход</th><th>Ошибок</th><th>Статус</th><th>Действия</th></tr></thead><tbody>
+{% for u in rows %}<tr class="{{ 'table-warning' if not u.is_active }}"><td><b>{{ u.login }}</b></td><td>{{ u.name }}</td><td class="small">{{ u.position }} → <code>{{ u.db_group }}</code></td><td><code class="small">{{ u.hash_prefix }}</code></td><td class="small">{{ u.last_login_at|dt or '—' }}</td><td>{{ u.failed_attempts }}</td>
+<td>{% if u.is_active %}<span class="badge bg-success">активна</span>{% else %}<span class="badge bg-warning text-dark">ожидает / заблокирована</span>{% endif %}</td>
+<td><form method="post" class="d-flex gap-1"><input type="hidden" name="action" value="state"><input type="hidden" name="user_id" value="{{ u.user_id }}">
+  <input name="password" type="password" placeholder="новый пароль" class="form-control form-control-sm" style="width:120px">
+  {% if u.is_active %}<button name="active" value="1" class="btn btn-sm btn-outline-secondary" title="Сбросить пароль / счётчик ошибок">Обновить</button><button name="active" value="0" class="btn btn-sm btn-outline-danger">Блок.</button>
+  {% else %}<button name="active" value="1" class="btn btn-sm btn-success">Активировать</button>{% endif %}</form></td></tr>{% endfor %}
+</tbody></table></div></div>
+<div class="col-lg-4">
+<div class="card p-3 mb-3"><h6>Выдать логин и пароль</h6>
+<form method="post"><input type="hidden" name="action" value="create">
+  <select name="employee_id" class="form-select form-select-sm mb-2" required>{% for e in free %}<option value="{{ e.employee_id }}">{{ e.name }} — {{ e.position }}</option>{% else %}<option value="">все сотрудники имеют учётные записи</option>{% endfor %}</select>
+  <input name="login" class="form-control form-control-sm mb-2" placeholder="логин (a-z, 0-9, точка)" pattern="[a-z0-9_.]{3,50}" required>
+  <input name="password" type="password" minlength="8" class="form-control form-control-sm mb-2" placeholder="пароль (≥ 8, буквы и цифры)" required>
+  <div class="form-check mb-2"><input class="form-check-input" type="checkbox" name="db_role" id="dbr"><label for="dbr" class="form-check-label small">Создать также роль PostgreSQL и включить в группу</label></div>
+  <button class="btn btn-sm btn-flora">Создать</button></form></div>
+<div class="card p-3"><h6>Группы ролей PostgreSQL</h6>
+<table class="table table-sm mb-0"><tbody>{% for gr in groups %}<tr><td><code>{{ gr.grp }}</code><div class="small text-muted">{{ ROLE_NAMES.get(gr.grp, '') }}</div></td><td class="small">{{ gr.members or '—' }}</td></tr>{% endfor %}</tbody></table>
+<p class="small text-muted mt-2 mb-0">Группа пользователя определяется его должностью. Пароли хранятся только как bcrypt-хеши (pgcrypto), пароли ролей PostgreSQL — как SCRAM-SHA-256.</p></div>
+</div></div>
+{% endblock %}

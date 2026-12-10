@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block content %}
+<h4>{{ 'Карточка сотрудника' if emp else 'Новый сотрудник' }}</h4>
+{% set e = emp or {} %}
+<form method="post" class="card p-3" style="max-width: 950px">
+<div class="row g-2">
+  <div class="col-md-4"><label class="form-label">Фамилия</label><input name="last_name" class="form-control" value="{{ e.last_name or '' }}" required></div>
+  <div class="col-md-4"><label class="form-label">Имя</label><input name="first_name" class="form-control" value="{{ e.first_name or '' }}" required></div>
+  <div class="col-md-4"><label class="form-label">Отчество</label><input name="middle_name" class="form-control" value="{{ e.middle_name or '' }}"></div>
+  <div class="col-md-3"><label class="form-label">Дата рождения</label><input name="birth_date" type="date" class="form-control" value="{{ e.birth_date or '' }}" required></div>
+  <div class="col-md-3"><label class="form-label">Дата приёма</label><input name="hire_date" type="date" class="form-control" value="{{ e.hire_date or '' }}" required></div>
+  <div class="col-md-3"><label class="form-label">Телефон</label><input name="phone" class="form-control" pattern="\+7[0-9]{10}" value="{{ e.phone or '' }}" required></div>
+  <div class="col-md-3"><label class="form-label">E-mail</label><input name="email" type="email" class="form-control" value="{{ e.email or '' }}"></div>
+  <div class="col-md-3"><label class="form-label">Должность</label><select name="position_id" class="form-select">{% for p in positions %}<option value="{{ p.position_id }}" {{ 'selected' if p.position_id == e.position_id }}>{{ p.name }}</option>{% endfor %}</select></div>
+  <div class="col-md-3"><label class="form-label">Зарплата, ₽</label><input name="salary" type="number" step="100" min="1" class="form-control" value="{{ e.salary or '' }}" required></div>
+  <div class="col-md-3"><label class="form-label">Город</label><select name="city_id" id="city" class="form-select">{% for c in cities %}<option value="{{ c.city_id }}" {{ 'selected' if c.city_id == e.city_id }}>{{ c.name }}</option>{% endfor %}</select></div>
+  <div class="col-md-3 form-check mt-4 ps-5"><input class="form-check-input" type="checkbox" name="is_active" id="act" {{ 'checked' if e.is_active is not defined or e.is_active }}><label for="act" class="form-check-label">Работает</label></div>
+  <div class="col-12"><label class="form-label">Места работы <span class="text-muted small">(только магазины выбранного города — ограничение проверяет СУБД)</span></label><br>
+  {% for s in shops %}<div class="form-check form-check-inline shop-opt" data-city="{{ s.city_id }}"><input class="form-check-input" type="checkbox" name="shops" value="{{ s.shop_id }}" id="s{{ s.shop_id }}" {{ 'checked' if s.shop_id in emp_shops }}><label class="form-check-label" for="s{{ s.shop_id }}">{{ s.name }}</label></div>{% endfor %}</div>
+  <div class="col-12"><label class="form-label">Краткая информация</label><textarea name="about" class="form-control" rows="2">{{ e.about or '' }}</textarea></div>
+</div>
+<div class="mt-3"><button class="btn btn-flora">Сохранить</button> <a href="{{ url_for('employees') }}" class="btn btn-link">Отмена</a></div>
+</form>
+{% endblock %}
+{% block scripts %}<script>
+const city = document.getElementById('city');
+function filt(){ document.querySelectorAll('.shop-opt').forEach(el => el.style.display = el.dataset.city === city.value ? '' : 'none'); }
+city.addEventListener('change', filt); filt();
+</script>{% endblock %}

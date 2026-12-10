@@ -1,0 +1,9 @@
+=== Этап 6: «Поиск клиента по фрагменту ФИО» — БЕЗ индекса idx_customer_name_trgm (500 427 заказов) ===
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT * FROM customer WHERE full_name ILIKE '%нт 7777%';
+Seq Scan on customer  (cost=0.00..2185.19 rows=10 width=61) (actual time=1.298..16.980 rows=11.00 loops=1)
+  Filter: ((full_name)::text ~~* '%нт 7777%'::text)
+  Rows Removed by Filter: 100004
+  Buffers: shared hit=935
+Planning Time: 0.038 ms
+Execution Time: 16.986 ms

@@ -1,0 +1,2 @@
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT * FROM customer WHERE full_name ILIKE '%нт 7777%';

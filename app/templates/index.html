@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% block content %}
+<h4 class="mb-3">Добрый день, {{ user.name.split(' ')[1] }}!</h4>
+<div class="row g-3 mb-3">
+  {% if stats.revenue is defined %}
+  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Общий доход сети</div><div class="stat">{{ stats.revenue|money }}</div></div></div>
+  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Доход за текущий месяц</div><div class="stat">{{ stats.revenue_this_month|money }}</div></div></div>
+  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Выполнено заказов / средний чек</div><div class="stat">{{ stats.orders_completed }} <small class="fs-6 text-muted">/ {{ stats.avg_check|money }}</small></div></div></div>
+  {% endif %}
+  {% if stats.orders is defined %}
+  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Активные заказы</div>
+    <div class="stat">{{ stats.orders.values()|sum }}</div>
+    <div class="small">{% for s, n in stats.orders.items() %}<span class="badge bg-{{ STATUS_COLOR[s] }} me-1">{{ STATUS[s] }}: {{ n }}</span>{% endfor %}</div></div></div>
+  {% endif %}
+  {% if stats.requests is defined %}
+  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Открытые заявки на закупку</div><div class="stat"><a href="{{ url_for('stock') }}#requests" class="text-decoration-none" style="color:inherit">{{ stats.requests }}</a></div></div></div>
+  {% endif %}
+  {% if stats.pending_users is defined %}
+  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Учётные записи ждут активации</div><div class="stat"><a href="{{ url_for('users') }}" class="text-decoration-none" style="color:inherit">{{ stats.pending_users }}</a></div></div></div>
+  {% endif %}
+</div>
+<div class="row g-3">
+  {% if stats.today is defined %}
+  <div class="col-lg-7"><div class="card p-3">
+    <div class="d-flex justify-content-between"><h6>Ближайшие заказы</h6>
+      {% if user.group in ('grp_admin','grp_manager','grp_seller') %}<a class="btn btn-sm btn-flora" href="{{ url_for('order_new') }}">+ Новый заказ</a>{% endif %}</div>
+    <table class="table table-sm mb-0"><thead><tr><th>№</th><th>Магазин</th><th>К сроку</th><th>Состав</th><th>Статус</th></tr></thead><tbody>
+    {% for o in stats.today %}<tr><td><a href="{{ url_for('order_view', order_id=o.order_id) }}">{{ o.order_id }}</a></td><td>{{ o.shop_name }}</td><td>{{ o.due_at|dt }}</td><td class="small">{{ o.items }}</td>
+      <td><span class="badge bg-{{ STATUS_COLOR[o.status] }}">{{ STATUS[o.status] }}</span></td></tr>
+    {% else %}<tr><td colspan="5" class="text-muted">Нет активных заказов</td></tr>{% endfor %}
+    </tbody></table></div></div>
+  {% endif %}
+  {% if stats.expiring is defined %}
+  <div class="col-lg-5"><div class="card p-3"><h6>Сроки свежести: истекают в ближайшие 3 дня</h6>
+    <table class="table table-sm mb-0"><thead><tr><th>Магазин</th><th>Материал</th><th>Остаток</th><th>Годен до</th></tr></thead><tbody>
+    {% for b in stats.expiring %}<tr class="{{ 'table-danger' if b.days_left < 0 else 'table-warning' if b.days_left <= 1 }}"><td>{{ b.shop_name }}</td><td>{{ b.material }}</td><td>{{ b.qty_left|round(0)|int }} {{ b.unit }}</td><td>{{ b.expires_on.strftime('%d.%m') }}</td></tr>
+    {% else %}<tr><td colspan="4" class="text-muted">Нет</td></tr>{% endfor %}
+    </tbody></table></div></div>
+  {% endif %}
+</div>
+{% endblock %}

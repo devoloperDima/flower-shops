@@ -1,0 +1,11 @@
+=== Этап 6: «Загрузка магазина: активные заказы на дату (fn_check_capacity)» — С индексом idx_orders_active_shop_due ===
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT order_id, due_at FROM orders
+            WHERE shop_id = 2 AND status NOT IN ('completed','cancelled')
+              AND due_at BETWEEN now() - interval '1 day' AND now() + interval '1 day';
+Index Scan using idx_orders_active_shop_due on orders  (cost=0.29..12.28 rows=2 width=16) (actual time=0.002..0.002 rows=3.00 loops=1)
+  Index Cond: ((shop_id = 2) AND (due_at >= (now() - '1 day'::interval)) AND (due_at <= (now() + '1 day'::interval)))
+  Index Searches: 1
+  Buffers: shared hit=3
+Planning Time: 0.032 ms
+Execution Time: 0.005 ms

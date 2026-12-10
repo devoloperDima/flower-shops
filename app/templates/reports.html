@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-end mb-3"><h4>Отчёты и статистика</h4>
+<form class="d-flex gap-2 align-items-end" method="get"><div><label class="form-label small mb-0">Период с</label><input type="date" name="from" value="{{ d_from }}" class="form-control form-control-sm"></div>
+<div><label class="form-label small mb-0">по</label><input type="date" name="to" value="{{ d_to }}" class="form-control form-control-sm"></div><button class="btn btn-sm btn-flora">Сформировать</button>
+<a class="btn btn-sm btn-success" href="{{ url_for('reports_export', **{'from': d_from, 'to': d_to}) }}">⬇ Выгрузить в Excel</a></form></div>
+<div class="row g-3 mb-3">
+  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Общий доход сети (всё время)</div><div class="stat">{{ d.network.revenue|money }}</div></div></div>
+  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Выполнено заказов</div><div class="stat">{{ d.network.orders_completed }}</div></div></div>
+  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Средний чек</div><div class="stat">{{ d.network.avg_check|money }}</div></div></div>
+  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Доход за текущий месяц</div><div class="stat">{{ d.network.revenue_this_month|money }}</div></div></div>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-lg-5"><div class="card p-3"><h6>Доход магазинов за период</h6>
+  <table class="table table-sm mb-0"><thead><tr><th>Магазин</th><th>Заказов</th><th>Выручка</th><th>Ср. чек</th></tr></thead><tbody>
+  {% for s in d.shops %}<tr><td>{{ s.shop_name }}</td><td>{{ s.orders_completed }}</td><td>{{ s.revenue|money }}</td><td>{{ s.avg_check|money }}</td></tr>{% endfor %}
+  <tr class="fw-bold"><td>Итого</td><td>{{ d.shops|sum(attribute='orders_completed') }}</td><td>{{ d.shops|sum(attribute='revenue')|money }}</td><td></td></tr></tbody></table></div></div>
+  <div class="col-lg-7"><div class="card p-3"><h6>Доход по месяцам</h6><div style="height:300px"><canvas id="monthly"></canvas></div></div></div>
+</div>
+<div class="row g-3 mb-3">
+  <div class="col-lg-7"><div class="card p-3"><h6>Популярность букетов и композиций (выполненные заказы)</h6><div style="height:420px"><canvas id="popular"></canvas></div></div></div>
+  <div class="col-lg-5"><div class="card p-3"><h6>Рейтинг позиций</h6>
+  <table class="table table-sm mb-0"><thead><tr><th>#</th><th>Позиция</th><th>Продано</th><th>Выручка</th></tr></thead><tbody>
+  {% for p in d.products %}<tr><td>{{ p.popularity_rank }}</td><td>{{ p.product }}<div class="small text-muted">{{ p.category }}</div></td><td>{{ p.units_sold }}</td><td>{{ p.revenue|money }}</td></tr>{% endfor %}</tbody></table></div></div>
+</div>
+<div class="card p-3"><h6>Производительность сотрудников за период</h6>
+<p class="small text-muted">Итоговый балл: флористы — 35 % своевременность + 30 % оценка клиентов + 20 % скорость относительно норматива + 15 % доля выполненных; остальные — 40 % своевременность + 40 % оценка + 20 % доля выполненных.</p>
+<table class="table table-sm table-hover mb-0"><thead><tr><th>Сотрудник</th><th>Должность</th><th>Заказов</th><th>Выполнено</th><th>Ср. сборка, мин</th><th>Норматив, мин</th><th>Индекс скорости</th><th>В срок</th><th>Ср. оценка</th><th>Выручка</th><th>Балл</th><th>Место</th><th>Область для улучшения</th></tr></thead><tbody>
+{% for e in d.perf %}<tr class="{{ 'table-success' if e.rank_in_position == 1 else 'table-warning' if e.improve != '—' }}"><td>{{ e.full_name }}</td><td>{{ e.position_name }}</td><td>{{ e.orders_total }}</td><td>{{ (e.completion_rate * 100)|round(0)|int }} %</td><td>{{ e.avg_assembly_min or '' }}</td><td>{{ e.avg_norm_min or '' }}</td><td>{{ e.speed_index or '' }}</td><td>{{ (e.on_time_rate * 100)|round(0)|int if e.on_time_rate is not none else '' }}{{ ' %' if e.on_time_rate is not none }}</td><td>{{ e.avg_rating or '' }}</td><td>{{ e.revenue|money }}</td><td><b>{{ e.score }}</b></td><td>{{ e.rank_in_position }}</td><td class="small">{{ e.improve }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+const c = {{ chart|tojson }};
+const pal = ['#2f6b4f','#5b9b7a','#9cc5a1','#d9a441','#c46a4a','#7a6fb0'];
+new Chart(document.getElementById('monthly'), {type: 'bar', data: {labels: c.months,
+  datasets: Object.entries(c.series).map(([k, v], i) => ({label: k, data: v, backgroundColor: pal[i % 6]}))},
+  options: {animation: false, maintainAspectRatio: false, plugins: {legend: {position: 'bottom', labels: {boxWidth: 12}}}, scales: {x: {stacked: true}, y: {stacked: true, ticks: {callback: v => (v/1000) + ' тыс'}}}}});
+new Chart(document.getElementById('popular'), {type: 'bar', data: {labels: c.products,
+  datasets: [{label: 'Продано, шт', data: c.units, backgroundColor: '#2f6b4f'}]},
+  options: {animation: false, maintainAspectRatio: false, indexAxis: 'y', plugins: {legend: {display: false}}, scales: {y: {ticks: {autoSkip: false}}}}});
+</script>{% endblock %}

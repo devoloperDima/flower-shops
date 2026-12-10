@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% block content %}
+{% set mgr = user.group in ('grp_admin','grp_manager') %}
+<div class="d-flex justify-content-between align-items-end mb-2"><h4>Запасы цветов и материалов</h4>
+<form method="get" class="d-flex gap-2 align-items-center"><select name="shop" class="form-select form-select-sm" onchange="this.form.submit()"><option value="">Все мои магазины</option>{% for s in shops %}<option value="{{ s.shop_id }}" {{ 'selected' if shop == s.shop_id }}>{{ s.name }}</option>{% endfor %}</select>
+<div class="form-check text-nowrap"><input class="form-check-input" type="checkbox" name="low" value="1" id="low" {{ 'checked' if request.args.low }} onchange="this.form.submit()"><label for="low" class="form-check-label small">Ниже минимума</label></div></form></div>
+
+<ul class="nav nav-tabs" role="tablist">
+  <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#t1" type="button">Остатки</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t2" type="button">Сроки свежести <span class="badge bg-warning text-dark">{{ expiring|length }}</span></button></li>
+  {% if mgr %}<li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t3" type="button">Партии и поставки</button></li>{% endif %}
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#t4" type="button" id="requests">Заявки на закупку</button></li>
+</ul>
+<div class="tab-content card p-3 border-top-0 rounded-top-0">
+<div class="tab-pane fade show active" id="t1">
+<table class="table table-sm table-hover"><thead><tr><th>Магазин</th><th>Материал</th><th>Тип</th><th>В наличии</th><th>Мин. запас</th><th>Просрочено</th><th>Ближайший срок</th></tr></thead><tbody>
+{% for s in stock %}<tr class="{{ 'table-danger' if s.in_stock < s.min_stock }}"><td>{{ s.shop_name }}</td><td>{{ s.material }}</td><td class="small">{{ s.material_type }}</td><td><b>{{ s.in_stock|round(1) }}</b> {{ s.unit }}</td><td>{{ s.min_stock|round(0)|int }}</td><td>{{ s.expired_qty|round(1) if s.expired_qty else '' }}</td><td>{{ s.nearest_expiry.strftime('%d.%m.%Y') if s.nearest_expiry else '—' }}</td></tr>{% endfor %}
+</tbody></table></div>
+
+<div class="tab-pane fade" id="t2">
+{% if mgr %}<form method="post" class="mb-2"><input type="hidden" name="action" value="maintenance"><button class="btn btn-sm btn-outline-danger">Списать просроченные партии</button> <span class="small text-muted">(процедура sp_daily_maintenance; в рабочем режиме запускается по расписанию)</span></form>{% endif %}
+<table class="table table-sm"><thead><tr><th>Партия</th><th>Магазин</th><th>Материал</th><th>Остаток</th><th>Поступила</th><th>Годна до</th><th>Осталось дней</th><th>Поставщик</th></tr></thead><tbody>
+{% for b in expiring %}<tr class="{{ 'table-danger' if b.days_left < 0 else 'table-warning' }}"><td>{{ b.batch_id }}</td><td>{{ b.shop_name }}</td><td>{{ b.material }}</td><td>{{ b.qty_left|round(1) }} {{ b.unit }}</td><td>{{ b.received_on.strftime('%d.%m.%Y') }}</td><td>{{ b.expires_on.strftime('%d.%m.%Y') }}</td><td>{{ b.days_left if b.days_left >= 0 else 'просрочено' }}</td><td>{{ b.supplier or '' }}</td></tr>
+{% else %}<tr><td colspan="8" class="text-muted">Нет партий с истекающим сроком</td></tr>{% endfor %}</tbody></table></div>
+
+{% if mgr %}
+<div class="tab-pane fade" id="t3">
+<form method="post" class="row g-2 mb-3 align-items-end"><input type="hidden" name="action" value="receive_new">
+  <div class="col-md-2"><label class="form-label small">Магазин</label><select name="shop_id" class="form-select form-select-sm">{% for s in shops %}<option value="{{ s.shop_id }}" {{ 'selected' if shop == s.shop_id }}>{{ s.name }}</option>{% endfor %}</select></div>
+  <div class="col-md-3"><label class="form-label small">Материал</label><select name="material_id" class="form-select form-select-sm">{% for m in materials %}<option value="{{ m.material_id }}">{{ m.name }} ({{ m.unit }})</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label small">Поставщик</label><select name="supplier_id" class="form-select form-select-sm"><option value=""></option>{% for s in suppliers %}<option value="{{ s.supplier_id }}">{{ s.name }}</option>{% endfor %}</select></div>
+  <div class="col-md-1"><label class="form-label small">Кол-во</label><input name="qty" type="number" step="0.5" min="0.5" class="form-control form-control-sm" required></div>
+  <div class="col-md-1"><label class="form-label small">Цена ед.</label><input name="unit_cost" type="number" step="0.01" class="form-control form-control-sm"></div>
+  <div class="col-md-2"><label class="form-label small">Годен до (иначе по сроку материала)</label><input name="expires_on" type="date" class="form-control form-control-sm"></div>
+  <div class="col-md-1"><button class="btn btn-sm btn-flora w-100">Оприходовать</button></div></form>
+<table class="table table-sm"><thead><tr><th>Партия</th><th>Магазин</th><th>Материал</th><th>Поступило</th><th>Поступила</th><th>Годна до</th><th>Поставщик</th><th style="width:210px">Остаток (инвентаризация)</th></tr></thead><tbody>
+{% for b in batches %}<tr><td>{{ b.batch_id }}</td><td>{{ b.shop_name }}</td><td>{{ b.material }}</td><td>{{ b.qty_received|round(1) }}</td><td>{{ b.received_at.strftime('%d.%m.%Y') }}</td><td>{{ b.expires_on.strftime('%d.%m.%Y') if b.expires_on else '—' }}</td><td class="small">{{ b.supplier or '' }}</td>
+<td><form method="post" class="d-flex gap-1"><input type="hidden" name="action" value="adjust"><input type="hidden" name="batch_id" value="{{ b.batch_id }}"><input name="qty" type="number" step="0.5" min="0" max="{{ b.qty_received }}" value="{{ b.qty_left|round(1) }}" class="form-control form-control-sm"><span class="small align-self-center">{{ b.unit }}</span><button class="btn btn-sm btn-outline-secondary">✓</button></form></td></tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+
+<div class="tab-pane fade" id="t4">
+{% if user.group in ('grp_admin','grp_manager','grp_florist') %}
+<form method="post" class="row g-2 mb-3 align-items-end"><input type="hidden" name="action" value="request">
+  <div class="col-md-2"><label class="form-label small">Магазин</label><select name="shop_id" class="form-select form-select-sm">{% for s in shops %}<option value="{{ s.shop_id }}" {{ 'selected' if shop == s.shop_id }}>{{ s.name }}</option>{% endfor %}</select></div>
+  <div class="col-md-3"><label class="form-label small">Материал</label><select name="material_id" class="form-select form-select-sm">{% for m in materials %}<option value="{{ m.material_id }}">{{ m.name }} ({{ m.unit }})</option>{% endfor %}</select></div>
+  <div class="col-md-1"><label class="form-label small">Кол-во</label><input name="qty" type="number" step="0.5" min="0.5" class="form-control form-control-sm" required></div>
+  {% if suppliers %}<div class="col-md-2"><label class="form-label small">Поставщик</label><select name="supplier_id" class="form-select form-select-sm"><option value=""></option>{% for s in suppliers %}<option value="{{ s.supplier_id }}">{{ s.name }}</option>{% endfor %}</select></div>{% endif %}
+  <div class="col-md-3"><label class="form-label small">Комментарий</label><input name="comment" class="form-control form-control-sm"></div>
+  <div class="col-md-1"><button class="btn btn-sm btn-flora w-100">Запросить</button></div></form>{% endif %}
+<table class="table table-sm"><thead><tr><th>№</th><th>Создана</th><th>Магазин</th><th>Материал</th><th>Кол-во</th><th>Поставщик</th><th>Автор</th><th>Комментарий</th><th>Статус</th>{% if mgr %}<th>Действия</th>{% endif %}</tr></thead><tbody>
+{% for r in requests %}<tr class="{{ 'text-muted' if r.status in ('received','rejected') }}"><td>{{ r.request_id }}</td><td>{{ r.created_at|dt }}</td><td>{{ r.shop_name }}</td><td>{{ r.material }}</td><td>{{ r.quantity|round(1) }} {{ r.unit }}</td><td class="small">{{ r.supplier or '—' }}</td>
+<td class="small">{{ 'система (авто)' if r.is_auto else r.author or '—' }}</td><td class="small">{{ r.comment or '' }}</td><td>{{ REQ_STATUS[r.status] }}</td>
+{% if mgr %}<td>{% if r.status not in ('received','rejected') %}
+  <form method="post" class="d-flex gap-1 mb-1"><input type="hidden" name="action" value="req_status"><input type="hidden" name="request_id" value="{{ r.request_id }}">
+    {% if r.status == 'new' %}<button name="status" value="approved" class="btn btn-sm btn-outline-success">Одобрить</button>{% endif %}
+    {% if r.status in ('new','approved') %}<button name="status" value="ordered" class="btn btn-sm btn-outline-primary">Заказать</button>{% endif %}
+    <button name="status" value="rejected" class="btn btn-sm btn-outline-danger">✕</button></form>
+  <form method="post" class="d-flex gap-1"><input type="hidden" name="action" value="req_receive"><input type="hidden" name="request_id" value="{{ r.request_id }}">
+    <input name="qty" type="number" step="0.5" value="{{ r.quantity|round(1) }}" class="form-control form-control-sm" style="width:70px" title="Получено">
+    <input name="unit_cost" type="number" step="0.01" placeholder="цена" class="form-control form-control-sm" style="width:70px">
+    <button class="btn btn-sm btn-flora">Принять</button></form>
+{% endif %}</td>{% endif %}</tr>{% endfor %}</tbody></table></div>
+</div>
+{% endblock %}
+{% block scripts %}<script>
+if (location.hash === '#requests') bootstrap.Tab.getOrCreateInstance(document.getElementById('requests')).show();
+</script>{% endblock %}

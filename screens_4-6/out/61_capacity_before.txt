@@ -1,0 +1,15 @@
+=== Этап 6: «Загрузка магазина: активные заказы на дату (fn_check_capacity)» — БЕЗ индекса idx_orders_active_shop_due (500 427 заказов) ===
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT order_id, due_at FROM orders
+            WHERE shop_id = 2 AND status NOT IN ('completed','cancelled')
+              AND due_at BETWEEN now() - interval '1 day' AND now() + interval '1 day';
+Gather  (cost=1000.00..13843.54 rows=2 width=16) (actual time=0.113..14.267 rows=3.00 loops=1)
+  Workers Planned: 2
+  Workers Launched: 2
+  Buffers: shared hit=6594
+  ->  Parallel Seq Scan on orders  (cost=0.00..12843.34 rows=1 width=16) (actual time=7.044..11.436 rows=1.00 loops=3)
+        Filter: ((status <> ALL ('{completed,cancelled}'::order_status[])) AND (shop_id = 2) AND (due_at >= (now() - '1 day'::interval)) AND (due_at <= (now() + '1 day'::interval)))
+        Rows Removed by Filter: 166808
+        Buffers: shared hit=6594
+Planning Time: 0.060 ms
+Execution Time: 14.275 ms

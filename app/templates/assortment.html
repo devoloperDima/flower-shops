@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% block content %}
+<h4>Ассортимент</h4>
+<form class="card p-3 mb-3" method="get">
+<div class="row g-2 align-items-end">
+  <div class="col-md-2"><label class="form-label small">Магазин</label><select name="shop" class="form-select form-select-sm"><option value="">Все доступные</option>{% for s in shops %}<option value="{{ s.shop_id }}" {{ 'selected' if request.args.shop == s.shop_id|string }}>{{ s.name }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label small">Категория</label><select name="category" class="form-select form-select-sm"><option value="">Все</option>{% for c in categories %}<option value="{{ c.category_id }}" {{ 'selected' if request.args.category == c.category_id|string }}>{{ c.name }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><label class="form-label small">Название содержит</label><input name="search" class="form-control form-control-sm" value="{{ request.args.search or '' }}"></div>
+  <div class="col-md-1"><label class="form-label small">Цена от</label><input name="price_min" type="number" class="form-control form-control-sm" value="{{ request.args.price_min or '' }}"></div>
+  <div class="col-md-1"><label class="form-label small">до</label><input name="price_max" type="number" class="form-control form-control-sm" value="{{ request.args.price_max or '' }}"></div>
+  <div class="col-md-1"><label class="form-label small">Сборка ≤, мин</label><input name="max_minutes" type="number" class="form-control form-control-sm" value="{{ request.args.max_minutes or '' }}"></div>
+  <div class="col-md-1"><label class="form-label small">Сортировка</label><select name="sort" class="form-select form-select-sm">
+    {% for k, v in [('', 'по магазину'), ('price', 'цена ↑'), ('price_desc', 'цена ↓'), ('name', 'название'), ('time', 'время сборки')] %}<option value="{{ k }}" {{ 'selected' if request.args.sort == k }}>{{ v }}</option>{% endfor %}</select></div>
+  <div class="col-md-1 form-check ms-2"><input class="form-check-input" type="checkbox" name="available" value="1" id="av" {{ 'checked' if request.args.available }}><label for="av" class="form-check-label small">Только в наличии</label></div>
+  <div class="col-md-1"><button class="btn btn-sm btn-flora w-100">Применить</button><a class="small" href="{{ url_for('assortment') }}">сбросить</a></div>
+</div></form>
+
+<div class="card"><table class="table table-hover mb-0">
+<thead><tr><th>Магазин</th><th>Позиция</th><th>Категория</th><th>Цена</th><th>Сборка, мин</th><th>Можно собрать</th><th>Доступность</th><th>Продажа</th>{% if user.group in ('grp_admin','grp_manager') %}<th>Действия</th>{% endif %}</tr></thead>
+<tbody>{% for r in rows %}<tr class="{{ '' if r.is_available and r.is_on_sale else 'table-light text-muted' }}">
+<td>{{ r.shop_name }}</td><td><b>{{ r.product }}</b><div class="small text-muted">{{ r.description or '' }}</div></td><td>{{ r.category }}</td>
+<td>{% if user.group == 'grp_admin' %}<form method="post" class="d-flex gap-1"><input type="hidden" name="action" value="price"><input type="hidden" name="shop_id" value="{{ r.shop_id }}"><input type="hidden" name="product_id" value="{{ r.product_id }}"><input name="price" type="number" step="10" class="form-control form-control-sm" style="width:90px" value="{{ r.price|int }}"><button class="btn btn-sm btn-outline-secondary">✓</button></form>{% else %}{{ r.price|money }}{% endif %}</td>
+<td>{{ r.assembly_minutes }}</td><td>{{ r.can_make if r.can_make < 999 else '∞' }}</td>
+<td>{% if r.is_available %}<span class="badge bg-success">в наличии</span>{% else %}<span class="badge bg-danger" title="Не хватает цветов или материалов">нет материалов</span>{% endif %}</td>
+<td>{% if r.is_on_sale %}<span class="badge bg-success-subtle text-success-emphasis">продаётся</span>{% else %}<span class="badge bg-secondary">снята</span>{% endif %}</td>
+{% if user.group in ('grp_admin','grp_manager') %}<td><form method="post"><input type="hidden" name="action" value="toggle"><input type="hidden" name="shop_id" value="{{ r.shop_id }}"><input type="hidden" name="product_id" value="{{ r.product_id }}"><button class="btn btn-sm btn-outline-secondary">{{ 'Снять с продажи' if r.is_on_sale else 'Вернуть в продажу' }}</button></form></td>{% endif %}
+</tr>{% else %}<tr><td colspan="9" class="text-muted">Ничего не найдено</td></tr>{% endfor %}</tbody></table></div>
+<p class="small text-muted mt-2">Найдено позиций: {{ rows|length }}. Доступность пересчитывается триггерами автоматически при каждом изменении остатков.</p>
+
+{% if user.group == 'grp_admin' %}
+<form method="post" class="card p-3 mt-3" style="max-width:700px"><h6>Добавить позицию в ассортимент магазина</h6>
+<input type="hidden" name="action" value="add">
+<div class="row g-2"><div class="col"><select name="shop_id" class="form-select">{% for s in shops %}<option value="{{ s.shop_id }}">{{ s.name }}</option>{% endfor %}</select></div>
+<div class="col"><select name="product_id" class="form-select">{% for p in products %}<option value="{{ p.product_id }}">{{ p.name }}</option>{% endfor %}</select></div>
+<div class="col-3"><input name="price" type="number" min="1" class="form-control" placeholder="Цена" required></div>
+<div class="col-2"><button class="btn btn-flora">Добавить</button></div></div></form>
+{% endif %}
+{% endblock %}

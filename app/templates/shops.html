@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="d-flex justify-content-between mb-2"><h4>Магазины сети</h4>
+{% if user.group == 'grp_admin' %}<a class="btn btn-flora" href="{{ url_for('shop_edit') }}">+ Добавить магазин</a>{% endif %}</div>
+<div class="card"><table class="table table-hover mb-0">
+<thead><tr><th>Название</th><th>Формат</th><th>Город</th><th>Адрес</th><th>Индекс</th><th>Телефон</th><th>Часы работы</th><th>Мест сборки</th><th>Сотрудников</th><th>Статус</th>{% if user.group == 'grp_admin' %}<th></th>{% endif %}</tr></thead>
+<tbody>{% for s in shops %}<tr>
+<td><b>{{ s.name }}</b><div class="small text-muted">{{ s.email or '' }}</div></td><td>{{ s.format }}</td><td>{{ s.city }}</td><td>{{ s.address }}</td><td>{{ s.postal_code }}</td><td>{{ s.phone }}</td><td>{{ s.work_hours }}</td><td>{{ s.assembly_slots }}</td><td>{{ s.employees_count }}</td>
+<td>{% if s.is_active %}<span class="badge bg-success">работает</span>{% else %}<span class="badge bg-secondary">закрыт</span>{% endif %}</td>
+{% if user.group == 'grp_admin' %}<td><a class="btn btn-sm btn-outline-secondary" href="{{ url_for('shop_edit', shop_id=s.shop_id) }}">Изменить</a></td>{% endif %}
+</tr>{% endfor %}</tbody></table></div>
+{% endblock %}

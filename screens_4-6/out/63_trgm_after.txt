@@ -1,0 +1,16 @@
+=== Этап 6: «Поиск клиента по фрагменту ФИО» — С индексом idx_customer_name_trgm ===
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT * FROM customer WHERE full_name ILIKE '%нт 7777%';
+Bitmap Heap Scan on customer  (cost=30.23..67.25 rows=10 width=59) (actual time=0.053..0.072 rows=11.00 loops=1)
+  Recheck Cond: ((full_name)::text ~~* '%нт 7777%'::text)
+  Rows Removed by Index Recheck: 100
+  Heap Blocks: exact=4
+  Buffers: shared hit=15
+  ->  Bitmap Index Scan on idx_customer_name_trgm  (cost=0.00..30.22 rows=10 width=0) (actual time=0.049..0.049 rows=111.00 loops=1)
+        Index Cond: ((full_name)::text ~~* '%нт 7777%'::text)
+        Index Searches: 1
+        Buffers: shared hit=11
+Planning:
+  Buffers: shared hit=1
+Planning Time: 0.023 ms
+Execution Time: 0.074 ms

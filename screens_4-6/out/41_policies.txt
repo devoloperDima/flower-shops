@@ -1,0 +1,18 @@
+^D
+=== Этап 4: таблицы с включённой защитой строк (RLS) и их политики ===
++------------------+-----+---------+-------------------------------------+--------------------------------------------------------------+
+|     таблица      | RLS | политик |               команды               |                            группы                            |
++------------------+-----+---------+-------------------------------------+--------------------------------------------------------------+
+| app_user         | t   |       1 | ALL                                 | grp_admin                                                    |
+| employee         | t   |       4 | ALL, SELECT                         | grp_admin, grp_analyst, grp_florist, grp_manager, grp_seller |
+| feedback         | t   |       7 | ALL, DELETE, INSERT, SELECT, UPDATE | grp_admin, grp_analyst, grp_florist, grp_manager, grp_seller |
+| order_exclusion  | t   |       6 | ALL, DELETE, INSERT, SELECT, UPDATE | grp_admin, grp_analyst, grp_florist, grp_manager, grp_seller |
+| order_item       | t   |       6 | ALL, DELETE, INSERT, SELECT, UPDATE | grp_admin, grp_analyst, grp_florist, grp_manager, grp_seller |
+| order_status_log | t   |       3 | ALL, SELECT                         | grp_admin, grp_analyst, grp_florist, grp_manager, grp_seller |
+| orders           | t   |       6 | ALL, DELETE, INSERT, SELECT, UPDATE | grp_admin, grp_analyst, grp_florist, grp_manager, grp_seller |
+| purchase_request | t   |       6 | ALL, DELETE, INSERT, SELECT, UPDATE | grp_admin, grp_analyst, grp_florist, grp_manager             |
+| shop_product     | t   |       4 | ALL, SELECT, UPDATE                 | grp_admin, grp_analyst, grp_florist, grp_manager, grp_seller |
+| stock_batch      | t   |       5 | ALL, INSERT, SELECT, UPDATE         | grp_admin, grp_analyst, grp_florist, grp_manager             |
+| stock_movement   | t   |       4 | ALL, INSERT, SELECT                 | grp_admin, grp_analyst, grp_manager                          |
++------------------+-----+---------+-------------------------------------+--------------------------------------------------------------+
+(11 rows)
