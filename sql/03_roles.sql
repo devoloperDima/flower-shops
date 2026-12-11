@@ -161,15 +161,28 @@ END $$;
 -- Администратор: активация / блокировка учётной записи, сброс пароля
 CREATE PROCEDURE sp_admin_set_user_state(p_user_id int, p_active boolean,
                                          p_new_password text DEFAULT NULL)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+SET password_encryption = 'scram-sha-256' AS $$
+DECLARE
+    v_login text;
 BEGIN
     UPDATE app_user
        SET is_active = p_active, failed_attempts = 0,
            password_hash = CASE WHEN p_new_password IS NULL THEN password_hash
                                 ELSE fn_hash_password(p_new_password) END
-     WHERE user_id = p_user_id;
+     WHERE user_id = p_user_id
+     RETURNING login INTO v_login;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Пользователь % не найден', p_user_id;
+    END IF;
+
+    -- Веб-учётная запись и одноимённая прямая роль блокируются согласованно.
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_login) THEN
+        EXECUTE format('ALTER ROLE %I %s', v_login,
+                       CASE WHEN p_active THEN 'LOGIN' ELSE 'NOLOGIN' END);
+        IF p_new_password IS NOT NULL THEN
+            EXECUTE format('ALTER ROLE %I PASSWORD %L', v_login, p_new_password);
+        END IF;
     END IF;
 END $$;
 

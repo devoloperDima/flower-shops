@@ -176,6 +176,8 @@ BEGIN
     FOR r IN SELECT pm.material_id, m.name, pm.quantity * p_qty AS need
                FROM product_material pm JOIN material m USING (material_id)
               WHERE pm.product_id = p_product
+                AND NOT EXISTS (SELECT 1 FROM order_exclusion x
+                                 WHERE x.order_id = p_order AND x.material_id = pm.material_id)
     LOOP
         IF fn_material_stock(v_shop, r.material_id) < r.need THEN
             RAISE EXCEPTION 'Недостаточно материала «%»: требуется %, в наличии %',
@@ -533,7 +535,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
       CROSS JOIN LATERAL (SELECT o.due_at - CASE WHEN o.kind = 'delivery'
                                                THEN make_interval(mins => fn_delivery_minutes())
                                                ELSE interval '0' END AS ready_at) r
-     WHERE o.shop_id = p_shop
+     WHERE (p_shop IS NULL OR o.shop_id = p_shop)
        AND o.status NOT IN ('completed', 'cancelled')
        AND (p_exclude IS NULL OR o.order_id <> p_exclude);
 $$;
@@ -569,13 +571,22 @@ BEGIN
 
     SELECT count(*) INTO v_florists
       FROM employee_shop es JOIN employee e USING (employee_id) JOIN position p USING (position_id)
-     WHERE es.shop_id = p_shop AND e.is_active AND p.name = 'Флорист';
+     WHERE es.shop_id = p_shop AND e.is_active AND p.name = 'Флорист'
+       AND NOT EXISTS (
+           SELECT 1 FROM fn_active_windows(NULL, p_exclude) w JOIN orders o USING (order_id)
+            WHERE o.shop_id <> p_shop AND w.assembly && tstzrange(v_start, v_ready)
+              AND (o.florist_id = e.employee_id OR
+                   (o.florist_id IS NULL AND EXISTS (
+                       SELECT 1 FROM employee_shop other
+                        WHERE other.employee_id = e.employee_id AND other.shop_id = o.shop_id))));
     v_florists := least(v_florists, s.assembly_slots);
     IF v_florists = 0 THEN
         RETURN 'в магазине нет флористов';
     END IF;
 
-    -- максимальное число одновременных сборок внутри нового интервала
+    -- Если в другом филиале исполнитель ещё не назначен, общий сотрудник
+    -- резервируется консервативно: до назначения нельзя обещать его обоим магазинам.
+    -- Максимальное число одновременных сборок внутри нового интервала
     WITH w AS (SELECT assembly FROM fn_active_windows(p_shop, p_exclude)
                 WHERE assembly && tstzrange(v_start, v_ready)),
          pts AS (SELECT v_start AS t
@@ -589,7 +600,14 @@ BEGIN
     IF p_kind = 'delivery' THEN
         SELECT count(*) INTO v_couriers
           FROM employee_shop es JOIN employee e USING (employee_id) JOIN position p USING (position_id)
-         WHERE es.shop_id = p_shop AND e.is_active AND p.name = 'Курьер';
+         WHERE es.shop_id = p_shop AND e.is_active AND p.name = 'Курьер'
+           AND NOT EXISTS (
+               SELECT 1 FROM fn_active_windows(NULL, p_exclude) w JOIN orders o USING (order_id)
+                WHERE o.shop_id <> p_shop AND w.delivery && tstzrange(v_ready, p_due)
+                  AND (o.courier_id = e.employee_id OR
+                       (o.courier_id IS NULL AND EXISTS (
+                           SELECT 1 FROM employee_shop other
+                            WHERE other.employee_id = e.employee_id AND other.shop_id = o.shop_id))));
         IF v_couriers = 0 THEN
             RETURN 'в магазине нет курьеров';
         END IF;
@@ -616,22 +634,33 @@ LANGUAGE sql IMMUTABLE AS $$
 $$;
 
 -- Все ли позиции набора есть в продаже и в наличии в магазине
-CREATE FUNCTION fn_items_available(p_shop int, p_items jsonb) RETURNS boolean
+CREATE FUNCTION fn_items_available(p_shop int, p_items jsonb,
+                                    p_exclude_materials int[] DEFAULT NULL) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+    WITH items AS (
+        SELECT (i->>'product_id')::int AS product_id, (i->>'qty')::int AS qty
+          FROM jsonb_array_elements(p_items) i
+    )
     SELECT NOT EXISTS (
-        SELECT 1 FROM jsonb_array_elements(p_items) i
-         WHERE NOT EXISTS (SELECT 1 FROM shop_product sp
-                            WHERE sp.shop_id = p_shop
-                              AND sp.product_id = (i->>'product_id')::int
-                              AND sp.is_on_sale AND sp.is_available
-                              AND fn_max_producible(p_shop, sp.product_id) >= (i->>'qty')::int));
+        SELECT 1 FROM items i
+         WHERE i.product_id IS NULL OR i.qty IS NULL OR i.qty <= 0
+            OR NOT EXISTS (SELECT 1 FROM shop_product sp
+                            WHERE sp.shop_id = p_shop AND sp.product_id = i.product_id
+                              AND sp.is_on_sale))
+       AND NOT EXISTS (
+        SELECT pm.material_id
+          FROM items i JOIN product_material pm USING (product_id)
+         WHERE NOT (pm.material_id = ANY (coalesce(p_exclude_materials, '{}'::int[])))
+         GROUP BY pm.material_id
+        HAVING sum(pm.quantity * i.qty) > fn_material_stock(p_shop, pm.material_id));
 $$;
 
 -- Подбор альтернатив, если магазин не успевает выполнить заказ к сроку:
 --  1) ближайшее время в этом же магазине, когда освободятся флористы/курьеры;
 --  2) ближайшие магазины того же города, способные выполнить заказ к сроку.
 CREATE FUNCTION fn_suggest_alternatives(p_shop int, p_due timestamptz, p_items jsonb,
-                                        p_kind order_kind, p_limit int DEFAULT 3)
+                                        p_kind order_kind, p_limit int DEFAULT 3,
+                                        p_exclude_materials int[] DEFAULT NULL)
 RETURNS TABLE (option_no int, alt_type text, shop_id int, shop_name text, address text,
                suggested_due timestamptz, distance_km numeric, note text)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -647,7 +676,7 @@ BEGIN
     SELECT * INTO s FROM shop WHERE shop.shop_id = p_shop;
 
     -- 1. Другое время в этом же магазине (шаг 15 минут, горизонт 3 дня)
-    IF fn_items_available(p_shop, p_items) THEN
+    IF fn_items_available(p_shop, p_items, p_exclude_materials) THEN
         FOR v_t IN SELECT g FROM generate_series(
                        date_trunc('hour', greatest(p_due, now())) + interval '15 min',
                        p_due + interval '3 days', interval '15 min') g
@@ -676,7 +705,7 @@ BEGIN
               WHERE sh.city_id = s.city_id AND sh.shop_id <> p_shop AND sh.is_active
               ORDER BY dist NULLS LAST
     LOOP
-        IF fn_items_available(r.shop_id, p_items)
+        IF fn_items_available(r.shop_id, p_items, p_exclude_materials)
            AND fn_check_capacity(r.shop_id, p_due, v_min, p_kind) IS NULL THEN
             v_n := v_n + 1;
             v_k := v_k + 1;
@@ -712,9 +741,9 @@ BEGIN
     IF NOT (p_shop = ANY (fn_my_shops())) THEN
         RAISE EXCEPTION 'Нет доступа к магазину %', p_shop USING ERRCODE = '42501';
     END IF;
-    IF NOT fn_items_available(p_shop, p_items) THEN
+    IF NOT fn_items_available(p_shop, p_items, p_exclude_materials) THEN
         SELECT jsonb_agg(a) INTO v_alts
-          FROM fn_suggest_alternatives(p_shop, p_due, p_items, p_kind) a WHERE a.alt_type = 'other_shop';
+          FROM fn_suggest_alternatives(p_shop, p_due, p_items, p_kind, 3, p_exclude_materials) a WHERE a.alt_type = 'other_shop';
         RAISE EXCEPTION 'Часть позиций недоступна в магазине (не хватает цветов или материалов)'
               USING ERRCODE = 'FLW01', DETAIL = coalesce(v_alts, '[]')::text;
     END IF;
@@ -722,7 +751,7 @@ BEGIN
     v_reason := fn_check_capacity(p_shop, p_due, fn_items_minutes(p_items), p_kind);
     IF v_reason IS NOT NULL THEN
         SELECT jsonb_agg(a) INTO v_alts
-          FROM fn_suggest_alternatives(p_shop, p_due, p_items, p_kind) a;
+          FROM fn_suggest_alternatives(p_shop, p_due, p_items, p_kind, 3, p_exclude_materials) a;
         RAISE EXCEPTION 'Магазин не успевает выполнить заказ к %: %',
               to_char(p_due, 'DD.MM.YYYY HH24:MI'), v_reason
               USING ERRCODE = 'FLW01', DETAIL = coalesce(v_alts, '[]')::text,
@@ -739,13 +768,14 @@ BEGIN
             p_color_palette, p_card_text, p_wishes)
     RETURNING order_id INTO v_order;
 
-    INSERT INTO order_item (order_id, product_id, quantity)
-    SELECT v_order, (i->>'product_id')::int, (i->>'qty')::int
-      FROM jsonb_array_elements(p_items) i;
-
+    -- Исключения должны быть видны триггеру списания уже при вставке позиций.
     INSERT INTO order_exclusion (order_id, material_id)
     SELECT v_order, unnest(p_exclude_materials)
     ON CONFLICT DO NOTHING;
+
+    INSERT INTO order_item (order_id, product_id, quantity)
+    SELECT v_order, (i->>'product_id')::int, (i->>'qty')::int
+      FROM jsonb_array_elements(p_items) i;
 
     RETURN v_order;
 END $$;
@@ -756,9 +786,9 @@ END $$;
 GRANT EXECUTE ON FUNCTION fn_material_stock(int, int), fn_max_producible(int, int), fn_delivery_minutes()
     TO grp_admin, grp_analyst, grp_manager, grp_florist, grp_seller;
 GRANT EXECUTE ON FUNCTION fn_create_order(int, text, text, order_kind, timestamptz, jsonb, text, text, text, text, int[]),
-                          fn_suggest_alternatives(int, timestamptz, jsonb, order_kind, int),
+                          fn_suggest_alternatives(int, timestamptz, jsonb, order_kind, int, int[]),
                           fn_check_capacity(int, timestamptz, int, order_kind, bigint),
-                          fn_items_minutes(jsonb), fn_items_available(int, jsonb)
+                          fn_items_minutes(jsonb), fn_items_available(int, jsonb, int[])
     TO grp_manager, grp_seller;
 GRANT EXECUTE ON PROCEDURE sp_adjust_stock(int, numeric), sp_receive_purchase(int, numeric, numeric, date),
                            sp_daily_maintenance()

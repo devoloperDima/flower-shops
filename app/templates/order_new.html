@@ -26,8 +26,9 @@
   <h6>Позиции <span class="small text-muted">(ассортимент выбранного магазина)</span></h6>
   <table class="table table-sm"><thead><tr><th>Позиция</th><th>Категория</th><th>Цена</th><th>Сборка</th><th>Можно собрать</th><th style="width:90px">Кол-во</th></tr></thead><tbody>
   {% for p in products %}<tr class="{{ '' if p.is_available else 'text-muted' }}"><td>{{ p.product }}</td><td class="small">{{ p.category }}</td><td>{{ p.price|money }}</td><td>{{ p.assembly_minutes }} мин</td><td>{{ p.can_make if p.can_make < 999 else '∞' }}</td>
-    <td>{% if p.is_available %}<input type="number" min="0" max="{{ p.can_make }}" name="qty_{{ p.product_id }}" value="{{ f.get('qty_' ~ p.product_id, '') }}" class="form-control form-control-sm qty" data-id="{{ p.product_id }}" data-price="{{ p.price }}">{% else %}<span class="badge bg-danger">нет материалов</span>{% endif %}</td></tr>{% endfor %}
+    <td><input type="number" min="0" name="qty_{{ p.product_id }}" value="{{ f.get('qty_' ~ p.product_id, '') }}" class="form-control form-control-sm qty" data-id="{{ p.product_id }}" data-price="{{ p.price }}">{% if not p.is_available %}<span class="small text-muted">Нужны исключения или поставка</span>{% endif %}</td></tr>{% endfor %}
   </tbody></table>
+  <p class="small text-muted">Количество «Можно собрать» указано для стандартного состава. Исключения цветов учитываются при оформлении заказа.</p>
   <div class="text-end fw-bold">Итого: <span id="total">0</span> ₽</div>
 </div></div>
 <div class="col-lg-5"><div class="card p-3">
@@ -62,6 +63,7 @@ async function checkCap(){
   const f = document.getElementById('orderForm'); const it = items(); const out = document.getElementById('capRes');
   if (!it.length) { out.textContent = 'Выберите позиции'; return; }
   const p = new URLSearchParams({shop_id: {{ shop_id }}, items: JSON.stringify(it), date: f.due_date.value, time: f.due_time.value, kind: f.kind.value});
+  for (const option of f.querySelector('[name="exclude"]').selectedOptions) p.append('exclude', option.value);
   const r = await (await fetch('{{ url_for("api_alternatives") }}?' + p)).json();
   out.innerHTML = r.ok ? '<span class="text-success">✓ Магазин успевает к этому времени</span>'
     : '<span class="text-danger">✗ ' + r.reason + '</span><br>' + r.alternatives.map(a => '• ' + a.shop_name + ' — ' + new Date(a.suggested_due).toLocaleString('ru-RU', {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) + (a.distance_km ? ' (' + a.distance_km + ' км)' : '')).join('<br>');

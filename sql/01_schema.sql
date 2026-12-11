@@ -93,7 +93,8 @@ CREATE TABLE employee (
 COMMENT ON TABLE employee IS 'Возраст и стаж вычисляются из birth_date и hire_date (v_employee_info)';
 
 -- Сотрудник может работать в нескольких магазинах, но только одного города.
--- Ограничение обеспечивается декларативно двумя составными внешними ключами.
+-- city_id — намеренная денормализация: employee_id -> city_id и shop_id -> city_id
+-- нарушают 2НФ/3НФ этой таблицы. Два составных FK запрещают расхождение городов.
 CREATE TABLE employee_shop (
     employee_id int  NOT NULL,
     shop_id     int  NOT NULL,

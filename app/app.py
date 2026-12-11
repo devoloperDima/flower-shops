@@ -484,7 +484,10 @@ def order_view(order_id):
     recipe = q("""SELECT m.name, m.unit, sum(pm.quantity * oi.quantity) AS qty
                     FROM order_item oi JOIN product_material pm USING (product_id)
                     JOIN material m USING (material_id)
-                   WHERE oi.order_id=%s GROUP BY m.name, m.unit ORDER BY 1""", (order_id,))
+                   WHERE oi.order_id=%s
+                     AND NOT EXISTS (SELECT 1 FROM order_exclusion x
+                                      WHERE x.order_id = oi.order_id AND x.material_id = pm.material_id)
+                   GROUP BY m.name, m.unit ORDER BY 1""", (order_id,))
     log = q("""SELECT l.*, e.short_name FROM order_status_log l
                 LEFT JOIN v_employee_public e ON e.employee_id = l.changed_by
                WHERE order_id=%s ORDER BY changed_at""", (order_id,))
@@ -507,10 +510,11 @@ def api_alternatives():
     a = request.args
     items = json.loads(a["items"])
     due = f"{a['date']} {a['time']}"
+    excluded = [int(x) for x in a.getlist("exclude")] or None
     reason = q("SELECT fn_check_capacity(%s, %s::timestamptz, fn_items_minutes(%s::jsonb), %s) AS r",
                (a["shop_id"], due, json.dumps(items), a["kind"]), one=True)["r"]
-    alts = [] if reason is None else q("SELECT * FROM fn_suggest_alternatives(%s, %s::timestamptz, %s::jsonb, %s)",
-                                       (a["shop_id"], due, json.dumps(items), a["kind"]))
+    alts = [] if reason is None else q("SELECT * FROM fn_suggest_alternatives(%s, %s::timestamptz, %s::jsonb, %s, 3, %s)",
+                                       (a["shop_id"], due, json.dumps(items), a["kind"], excluded))
     return {"ok": reason is None, "reason": reason,
             "alternatives": [{**x, "suggested_due": x["suggested_due"].isoformat(),
                               "distance_km": float(x["distance_km"] or 0)} for x in alts]}
