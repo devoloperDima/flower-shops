@@ -24,6 +24,6 @@
 {% endblock %}
 {% block scripts %}<script>
 const city = document.getElementById('city');
-function filt(){ document.querySelectorAll('.shop-opt').forEach(el => el.style.display = el.dataset.city === city.value ? '' : 'none'); }
+function filt(){ document.querySelectorAll('.shop-opt').forEach(el => { const visible = el.dataset.city === city.value; el.style.display = visible ? '' : 'none'; if (!visible) el.querySelector('input').checked = false; }); }
 city.addEventListener('change', filt); filt();
 </script>{% endblock %}

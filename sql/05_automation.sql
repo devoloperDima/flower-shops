@@ -336,7 +336,7 @@ BEGIN
     END IF;
 
     SELECT status, shop_id INTO v_status, v_shop FROM orders WHERE order_id = NEW.order_id;
-    IF TG_OP = 'UPDATE' AND v_status NOT IN ('new', 'accepted') THEN
+    IF v_status NOT IN ('new', 'accepted') THEN
         RAISE EXCEPTION 'Состав заказа % нельзя менять в статусе %', NEW.order_id, v_status;
     END IF;
 
@@ -379,35 +379,72 @@ CREATE TRIGGER order_item_after
     AFTER INSERT OR DELETE OR UPDATE OF quantity, product_id ON order_item
     FOR EACH ROW EXECUTE FUNCTION trg_order_item_after();
 
--- Флорист / курьер заказа должны работать в магазине заказа и иметь нужную должность
+-- Проверяем конкретных исполнителей во всех филиалах, включая ручное назначение.
+CREATE FUNCTION fn_check_assigned_staff(p_order bigint, p_shop int, p_due timestamptz,
+                                        p_kind order_kind, p_florist int, p_courier int) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+    v_minutes int;
+    v_ready timestamptz;
+BEGIN
+    IF p_florist IS NULL AND p_courier IS NULL THEN
+        RETURN;
+    END IF;
+    PERFORM pg_advisory_xact_lock(1718382450, city_id) FROM shop WHERE shop_id = p_shop;
+    IF p_florist IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM employee e JOIN position p USING(position_id) JOIN employee_shop es USING(employee_id)
+         WHERE e.employee_id = p_florist AND es.shop_id = p_shop AND e.is_active AND p.name = 'Флорист') THEN
+        RAISE EXCEPTION 'Сотрудник % не является активным флористом магазина %', p_florist, p_shop;
+    END IF;
+    IF p_courier IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM employee e JOIN position p USING(position_id) JOIN employee_shop es USING(employee_id)
+         WHERE e.employee_id = p_courier AND es.shop_id = p_shop AND e.is_active AND p.name = 'Курьер') THEN
+        RAISE EXCEPTION 'Сотрудник % не является активным курьером магазина %', p_courier, p_shop;
+    END IF;
+    SELECT coalesce(sum(pr.assembly_minutes * oi.quantity),0)::int INTO v_minutes
+      FROM order_item oi JOIN product pr USING(product_id) WHERE oi.order_id = p_order;
+    v_ready := p_due - CASE WHEN p_kind = 'delivery' THEN make_interval(mins => fn_delivery_minutes())
+                           ELSE interval '0' END;
+    IF p_florist IS NOT NULL AND EXISTS (
+        SELECT 1 FROM fn_active_windows(NULL,p_order) w JOIN orders o USING(order_id)
+         WHERE o.florist_id = p_florist AND w.assembly && tstzrange(v_ready-make_interval(mins=>v_minutes),v_ready)) THEN
+        RAISE EXCEPTION 'Флорист % уже занят в это время', p_florist USING ERRCODE = 'FLW01';
+    END IF;
+    IF p_courier IS NOT NULL AND p_kind = 'delivery' AND EXISTS (
+        SELECT 1 FROM fn_active_windows(NULL,p_order) w JOIN orders o USING(order_id)
+         WHERE o.courier_id = p_courier AND w.delivery && tstzrange(v_ready,p_due)) THEN
+        RAISE EXCEPTION 'Курьер % уже занят в это время', p_courier USING ERRCODE = 'FLW01';
+    END IF;
+END $$;
+
 CREATE FUNCTION trg_orders_staff_check() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
     IF NEW.created_by IS NULL AND TG_OP = 'INSERT' THEN
         NEW.created_by := current_employee_id();
     END IF;
-    IF NEW.florist_id IS NOT NULL AND NOT EXISTS (
-            SELECT 1 FROM employee_shop es
-              JOIN employee e USING (employee_id)
-              JOIN position p USING (position_id)
-             WHERE es.employee_id = NEW.florist_id AND es.shop_id = NEW.shop_id
-               AND p.name = 'Флорист') THEN
-        RAISE EXCEPTION 'Сотрудник % не является флористом магазина %', NEW.florist_id, NEW.shop_id;
-    END IF;
-    IF NEW.courier_id IS NOT NULL AND NOT EXISTS (
-            SELECT 1 FROM employee_shop es
-              JOIN employee e USING (employee_id)
-              JOIN position p USING (position_id)
-             WHERE es.employee_id = NEW.courier_id AND es.shop_id = NEW.shop_id
-               AND p.name = 'Курьер') THEN
-        RAISE EXCEPTION 'Сотрудник % не является курьером магазина %', NEW.courier_id, NEW.shop_id;
+    IF NEW.status NOT IN ('completed','cancelled') THEN
+        PERFORM fn_check_assigned_staff(NEW.order_id,NEW.shop_id,NEW.due_at,NEW.kind,NEW.florist_id,NEW.courier_id);
     END IF;
     RETURN NEW;
 END $$;
-
 CREATE TRIGGER orders_staff_check
-    BEFORE INSERT OR UPDATE OF florist_id, courier_id, shop_id ON orders
+    BEFORE INSERT OR UPDATE OF florist_id, courier_id, shop_id, due_at, kind ON orders
     FOR EACH ROW EXECUTE FUNCTION trg_orders_staff_check();
+
+CREATE FUNCTION trg_order_item_staff_check() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE o orders%ROWTYPE;
+BEGIN
+    SELECT * INTO o FROM orders WHERE order_id = NEW.order_id;
+    IF o.status NOT IN ('completed','cancelled') THEN
+        PERFORM fn_check_assigned_staff(o.order_id,o.shop_id,o.due_at,o.kind,o.florist_id,o.courier_id);
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE TRIGGER order_item_staff_check
+    AFTER INSERT OR UPDATE OF quantity, product_id ON order_item
+    FOR EACH ROW EXECUTE FUNCTION trg_order_item_staff_check();
 
 -- Жизненный цикл заказа: допустимые переходы, права ролей, отметки времени.
 -- Функция выполняется с правами вызывающего, чтобы видеть его группу.
@@ -465,6 +502,9 @@ BEGIN
         ELSE
             NULL;
     END CASE;
+    IF NEW.status = 'assembling' THEN
+        PERFORM fn_check_assigned_staff(NEW.order_id,NEW.shop_id,NEW.due_at,NEW.kind,NEW.florist_id,NEW.courier_id);
+    END IF;
     RETURN NEW;
 END $$;
 
@@ -818,3 +858,6 @@ GRANT EXECUTE ON PROCEDURE sp_adjust_stock(int, numeric), sp_receive_purchase(in
 
 -- Данные этапа 2 загружены до появления триггеров — сверяем доступность один раз
 SELECT fn_refresh_availability() AS availability_rows_changed;
+
+GRANT EXECUTE ON FUNCTION fn_check_assigned_staff(bigint,int,timestamptz,order_kind,int,int)
+    TO grp_manager, grp_florist, grp_seller;

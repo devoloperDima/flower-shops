@@ -102,6 +102,26 @@ def ex(sql, params=None):
         return False, e
 
 
+def input_int(value, label, minimum=1):
+    try:
+        number = int(value)
+    except (ValueError, TypeError):
+        abort(400, description=f'{label}: укажите целое число')
+    if number < minimum:
+        abort(400, description=f'{label}: значение должно быть не меньше {minimum}')
+    return number
+
+
+def input_date(value, label):
+    try:
+        parsed = date.fromisoformat(value)
+        if parsed.isoformat() != value:
+            raise ValueError
+        return parsed
+    except (ValueError, TypeError):
+        abort(400, description=f'{label}: укажите дату в формате ГГГГ-ММ-ДД')
+
+
 def pg_message(e):
     if e.pgcode == "42501" or (e.diag.message_primary or "").startswith("permission denied"):
         return "Недостаточно прав для выполнения операции"
@@ -150,6 +170,11 @@ def dt(v):
     return "" if v is None else v.strftime("%d.%m.%Y %H:%M")
 
 
+@app.errorhandler(400)
+def invalid_input(error):
+    return render_template('error.html', msg=error.description), 400
+
+
 @app.errorhandler(403)
 def forbidden(_):
     return render_template("error.html", msg="Раздел недоступен для вашей роли"), 403
@@ -191,7 +216,7 @@ def register():
             flash("Пароли не совпадают", "danger")
         else:
             ok, _ = ex("SELECT fn_register(%s, %s, %s, %s)",
-                       (f["login"].strip(), f["password"], int(f["employee_id"]), f["phone"].strip()))
+                       (f["login"].strip(), f["password"], input_int(f["employee_id"], "Номер сотрудника"), f["phone"].strip()))
             if ok:
                 flash("Заявка на регистрацию отправлена. Вход станет доступен после активации администратором.",
                       "success")
@@ -306,6 +331,12 @@ def employee_edit(emp_id=None):
         try:
             with db().cursor() as cur:
                 if emp_id:
+                    cur.execute('SELECT city_id FROM employee WHERE employee_id=%s FOR UPDATE', (emp_id,))
+                    old = cur.fetchone()
+                    if old is None:
+                        abort(404)
+                    if old['city_id'] != input_int(f['city_id'], 'Номер города'):
+                        cur.execute('DELETE FROM employee_shop WHERE employee_id=%s', (emp_id,))
                     cur.execute("""UPDATE employee SET last_name=%s, first_name=%s, middle_name=%s,
                                    birth_date=%s, hire_date=%s, phone=%s, email=%s, position_id=%s,
                                    salary=%s, city_id=%s, about=%s, is_active=%s
@@ -316,7 +347,7 @@ def employee_edit(emp_id=None):
                                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                                    RETURNING employee_id""", vals)
                     emp_id = cur.fetchone()["employee_id"]
-                shops_sel = [int(s) for s in f.getlist("shops")]
+                shops_sel = [input_int(s, "Номер магазина") for s in f.getlist("shops")]
                 cur.execute("DELETE FROM employee_shop WHERE employee_id=%s AND shop_id <> ALL(%s)",
                             (emp_id, shops_sel))
                 for s in shops_sel:
@@ -363,9 +394,9 @@ def assortment():
     a = request.args
     where, params = ["true"], []
     if a.get("shop"):
-        where.append("shop_id = %s"); params.append(int(a["shop"]))
+        where.append("shop_id = %s"); params.append(input_int(a["shop"], "Номер магазина"))
     if a.get("category"):
-        where.append("category_id = %s"); params.append(int(a["category"]))
+        where.append("category_id = %s"); params.append(input_int(a["category"], "Категория"))
     if a.get("search"):
         where.append("product ILIKE %s"); params.append(f"%{a['search']}%")
     if a.get("price_min"):
@@ -375,7 +406,7 @@ def assortment():
     if a.get("available"):
         where.append("is_available AND is_on_sale")
     if a.get("max_minutes"):
-        where.append("assembly_minutes <= %s"); params.append(int(a["max_minutes"]))
+        where.append("assembly_minutes <= %s"); params.append(input_int(a["max_minutes"], "Время сборки"))
     order = {"price": "price", "price_desc": "price DESC", "name": "product",
              "time": "assembly_minutes"}.get(a.get("sort"), "shop_name, category, product")
     rows = q(f"SELECT * FROM v_assortment WHERE {' AND '.join(where)} ORDER BY {order}", params)
@@ -394,7 +425,7 @@ def orders():
     a = request.args
     where, params = ["true"], []
     if a.get("shop"):
-        where.append("shop_id = %s"); params.append(int(a["shop"]))
+        where.append("shop_id = %s"); params.append(input_int(a["shop"], "Номер магазина"))
     if a.get("status") == "active":
         where.append("status NOT IN ('completed','cancelled')")
     elif a.get("status"):
@@ -402,9 +433,9 @@ def orders():
     if a.get("kind"):
         where.append("kind = %s"); params.append(a["kind"])
     if a.get("date_from"):
-        where.append("due_at >= %s"); params.append(a["date_from"])
+        where.append("due_at >= %s"); params.append(input_date(a["date_from"], "Начало периода"))
     if a.get("date_to"):
-        where.append("due_at < %s::date + 1"); params.append(a["date_to"])
+        where.append("due_at < %s::date + 1"); params.append(input_date(a["date_to"], "Конец периода"))
     if a.get("search"):
         where.append("(customer ILIKE %s OR customer_phone LIKE %s OR order_id::text = %s)")
         params += [f"%{a['search']}%", f"%{a['search']}%", a["search"]]
@@ -421,12 +452,16 @@ def orders():
 def order_new():
     my_shops = q("SELECT shop_id, name FROM shop WHERE shop_id = ANY(fn_my_shops()) AND is_active ORDER BY name")
     f = request.form if request.method == "POST" else request.args
-    shop_id = int(f.get("shop_id") or my_shops[0]["shop_id"])
+    if not my_shops:
+        return render_template('error.html', msg='Нет доступных магазинов. Обратитесь к администратору для назначения места работы.'), 409
+    shop_id = input_int(f.get("shop_id") or my_shops[0]["shop_id"], 'Номер магазина')
+    if not any(shop['shop_id'] == shop_id for shop in my_shops):
+        abort(403)
     alternatives = None
 
     if request.method == "POST":
-        items = [{"product_id": int(k[4:]), "qty": int(v)}
-                 for k, v in f.items() if k.startswith("qty_") and v and int(v) > 0]
+        items = [{"product_id": input_int(k[4:], "Номер товара"), "qty": input_int(v, "Количество", minimum=0)}
+                 for k, v in f.items() if k.startswith("qty_") and v and input_int(v, "Количество", minimum=0) > 0]
         due = f"{f['due_date']} {f['due_time']}"
         try:
             with db().cursor() as cur:
@@ -435,7 +470,7 @@ def order_new():
                             (shop_id, f["phone"].strip(), f["customer"].strip(), f["kind"], due,
                              json.dumps(items), f.get("address") or None, f.get("palette") or None,
                              f.get("card") or None, f.get("wishes") or None,
-                             [int(x) for x in f.getlist("exclude")] or None))
+                             [input_int(x, "Исключаемый материал") for x in f.getlist("exclude")] or None))
                 order_id = cur.fetchone()["id"]
             db().commit()
             flash(f"Заказ № {order_id} оформлен", "success")
@@ -519,13 +554,28 @@ def order_view(order_id):
 def api_alternatives():
     """Проверка мощности до оформления: возвращает причину и варианты."""
     a = request.args
-    items = json.loads(a["items"])
-    due = f"{a['date']} {a['time']}"
-    excluded = [int(x) for x in a.getlist("exclude")] or None
+    try:
+        items = json.loads(a['items'])
+    except json.JSONDecodeError:
+        abort(400, description='Некорректный список позиций заказа')
+    if not isinstance(items, list) or not items or not all(isinstance(i, dict) for i in items):
+        abort(400, description='Укажите позиции заказа')
+    items = [{'product_id': input_int(i.get('product_id'), 'Номер товара'),
+              'qty': input_int(i.get('qty'), 'Количество')} for i in items]
+    shop_id = input_int(a['shop_id'], 'Номер магазина')
+    day = input_date(a['date'], 'Дата выдачи')
+    try:
+        datetime.strptime(a['time'], '%H:%M')
+    except ValueError:
+        abort(400, description='Укажите время в формате ЧЧ:ММ')
+    if a['kind'] not in KIND:
+        abort(400, description='Неизвестный способ получения')
+    due = f"{day.isoformat()} {a['time']}"
+    excluded = [input_int(x, "Исключаемый материал") for x in a.getlist("exclude")] or None
     reason = q("SELECT fn_check_capacity(%s, %s::timestamptz, fn_items_minutes(%s::jsonb), %s) AS r",
-               (a["shop_id"], due, json.dumps(items), a["kind"]), one=True)["r"]
+               (shop_id, due, json.dumps(items), a["kind"]), one=True)["r"]
     alts = [] if reason is None else q("SELECT * FROM fn_suggest_alternatives(%s, %s::timestamptz, %s::jsonb, %s, 3, %s)",
-                                       (a["shop_id"], due, json.dumps(items), a["kind"], excluded))
+                                       (shop_id, due, json.dumps(items), a["kind"], excluded))
     return {"ok": reason is None, "reason": reason,
             "alternatives": [{**x, "suggested_due": x["suggested_due"].isoformat(),
                               "distance_km": float(x["distance_km"] or 0)} for x in alts]}
@@ -570,7 +620,7 @@ def stock():
         return redirect(request.full_path)
 
     a = request.args
-    shop = int(a["shop"]) if a.get("shop") else None
+    shop = input_int(a["shop"], "Номер магазина") if a.get("shop") else None
     cond = "true" if shop is None else "shop_id = %s"
     p = [] if shop is None else [shop]
     low = " AND in_stock < min_stock" if a.get("low") else ""
@@ -601,6 +651,8 @@ def stock():
 # Отчёты и статистика
 # ---------------------------------------------------------------------------
 def report_data(d_from, d_to):
+    if input_date(d_from, 'Начало периода') > input_date(d_to, 'Конец периода'):
+        abort(400, description='Начало периода должно быть не позже конца')
     return {
         "network": q("SELECT * FROM v_report_network_revenue", one=True),
         "shops": q("SELECT * FROM fn_report_revenue(%s, %s)", (d_from, d_to)),

@@ -105,6 +105,7 @@ class DatabaseRegressions(unittest.TestCase):
 
     def test_block_reactivate_and_reset_direct_role(self):
         employee = self.value("SELECT employee_id FROM app_user WHERE login='seller.mikhailova'")
+        self.cur.execute("UPDATE employee SET is_active=true WHERE employee_id=%s",(employee,))
         self.cur.execute("CALL sp_admin_create_user(%s,'regression.seller','Before2026',true)",(employee,))
         old_verifier = self.value("SELECT rolpassword FROM pg_authid WHERE rolname='regression.seller'")
         uid = self.value("SELECT user_id FROM app_user WHERE login='regression.seller'")

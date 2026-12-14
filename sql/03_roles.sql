@@ -145,6 +145,45 @@ BEGIN
     END IF;
 END $$;
 
+-- Прямая роль получает только текущую группу должности сотрудника.
+CREATE PROCEDURE sp_sync_employee_role(p_employee int)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+    r record;
+    g text;
+BEGIN
+    SELECT u.login, u.is_active AND e.is_active AS active, p.db_group INTO r
+      FROM app_user u JOIN employee e USING (employee_id) JOIN position p USING (position_id)
+     WHERE u.employee_id = p_employee;
+    IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r.login) THEN
+        RETURN;
+    END IF;
+    PERFORM fn_assert_managed_login(p_employee, r.login);
+    FOR g IN SELECT parent.rolname FROM pg_auth_members m
+              JOIN pg_roles parent ON parent.oid = m.roleid JOIN pg_roles child ON child.oid = m.member
+             WHERE child.rolname = r.login
+               AND parent.rolname IN ('grp_admin','grp_analyst','grp_manager','grp_florist','grp_seller')
+    LOOP
+        EXECUTE format('REVOKE %I FROM %I', g, r.login);
+    END LOOP;
+    IF r.db_group IS NOT NULL THEN
+        EXECUTE format('GRANT %I TO %I', r.db_group, r.login);
+    END IF;
+    EXECUTE format('ALTER ROLE %I %s', r.login,
+                   CASE WHEN r.active AND r.db_group IS NOT NULL THEN 'LOGIN' ELSE 'NOLOGIN' END);
+END $$;
+
+CREATE FUNCTION trg_employee_role_sync() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+    CALL sp_sync_employee_role(NEW.employee_id);
+    RETURN NEW;
+END $$;
+CREATE TRIGGER employee_role_sync
+    AFTER UPDATE OF position_id, is_active ON employee
+    FOR EACH ROW WHEN (OLD.position_id IS DISTINCT FROM NEW.position_id OR OLD.is_active IS DISTINCT FROM NEW.is_active)
+    EXECUTE FUNCTION trg_employee_role_sync();
+
 -- Администратор: выдача логина и пароля. При p_db_role = true дополнительно
 -- создаётся роль PostgreSQL (пароль хранится сервером в виде SCRAM-SHA-256)
 -- и включается в группу, соответствующую должности.
@@ -181,8 +220,8 @@ BEGIN
         ELSE
             EXECUTE format('CREATE ROLE %I LOGIN PASSWORD %L', lower(p_login), p_password);
         END IF;
-        EXECUTE format('GRANT %I TO %I', v_group, lower(p_login));
         EXECUTE format('COMMENT ON ROLE %I IS %L', p_login, format('flower_shop employee_id=%s', p_employee_id));
+        CALL sp_sync_employee_role(p_employee_id);
     END IF;
 END $$;
 
@@ -212,8 +251,7 @@ BEGIN
 
     -- Веб-учётная запись и одноимённая прямая роль блокируются согласованно.
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_login) THEN
-        EXECUTE format('ALTER ROLE %I %s', v_login,
-                       CASE WHEN p_active THEN 'LOGIN' ELSE 'NOLOGIN' END);
+        CALL sp_sync_employee_role(v_employee);
         IF p_new_password IS NOT NULL THEN
             EXECUTE format('ALTER ROLE %I PASSWORD %L', v_login, p_new_password);
         END IF;

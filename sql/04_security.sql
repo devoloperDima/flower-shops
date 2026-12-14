@@ -77,6 +77,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
     u app_user%ROWTYPE;
 BEGIN
+    IF p_login IS NULL OR p_password IS NULL OR p_password = '' THEN
+        RAISE EXCEPTION 'Неверный логин или пароль' USING ERRCODE = '28P01';
+    END IF;
     SELECT * INTO u FROM app_user WHERE login = lower(p_login);
     IF NOT FOUND THEN
         PERFORM crypt(p_password, gen_salt('bf', 10));   -- выравнивание времени ответа
@@ -116,13 +119,22 @@ GRANT EXECUTE ON FUNCTION fn_session_valid(int, int, text) TO flower_app;
 
 -- Пользователь: смена собственного пароля
 CREATE PROCEDURE sp_change_own_password(p_old text, p_new text)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+SET password_encryption = 'scram-sha-256' AS $$
+DECLARE
+    v_login text;
+    v_employee int;
 BEGIN
     UPDATE app_user SET password_hash = fn_hash_password(p_new)
      WHERE employee_id = current_employee_id()
-       AND password_hash = crypt(p_old, password_hash);
+       AND password_hash = crypt(p_old, password_hash)
+     RETURNING login, employee_id INTO v_login, v_employee;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Текущий пароль указан неверно';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_login) THEN
+        PERFORM fn_assert_managed_login(v_employee, v_login);
+        EXECUTE format('ALTER ROLE %I PASSWORD %L', v_login, p_new);
     END IF;
 END $$;
 
