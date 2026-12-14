@@ -16,7 +16,7 @@
 <thead><tr><th>№</th><th>Магазин</th><th>Тип</th><th>К сроку</th><th>Клиент</th><th>Состав</th><th>Сумма</th><th>Флорист</th><th>Статус</th></tr></thead>
 <tbody>{% for o in rows %}<tr>
 <td><a href="{{ url_for('order_view', order_id=o.order_id) }}">{{ o.order_id }}</a></td><td>{{ o.shop_name }}</td><td>{{ KIND[o.kind] }}</td><td>{{ o.due_at|dt }}</td>
-<td>{{ o.customer }}<div class="small text-muted">{{ o.customer_phone }}</div></td><td class="small">{{ o.items }}</td><td>{{ o.total|money }}</td><td>{{ o.florist or '—' }}</td>
+<td>{{ o.customer }}<div class="small text-muted">{{ o.customer_phone }}</div></td><td class="small">{{ o['items'] }}</td><td>{{ o.total|money }}</td><td>{{ o.florist or '—' }}</td>
 <td><span class="badge bg-{{ STATUS_COLOR[o.status] }}">{{ STATUS[o.status] }}</span></td></tr>
 {% else %}<tr><td colspan="9" class="text-muted">Заказов не найдено</td></tr>{% endfor %}</tbody></table></div>
 <p class="small text-muted mt-2">Показано: {{ rows|length }} (не более 300)</p>
