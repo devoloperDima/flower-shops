@@ -61,8 +61,13 @@ def db():
     if "db" not in g:
         g.db = psycopg2.connect(DSN, cursor_factory=psycopg2.extras.RealDictCursor)
         user = session.get("user")
-        if user and user["group"] in GROUPS:
+        if user:
             with g.db.cursor() as cur:
+                cur.execute("SELECT fn_session_valid(%s, %s, %s) AS valid",
+                            (user.get("user_id"), user.get("employee_id"), user.get("group")))
+                if user.get("group") not in GROUPS or not cur.fetchone()["valid"]:
+                    session.clear()
+                    abort(401)
                 cur.execute(f'SET ROLE "{user["group"]}"')
                 cur.execute("SELECT set_config('app.employee_id', %s, false)", (str(user["employee_id"]),))
             g.db.commit()
@@ -117,6 +122,7 @@ def login_required(*groups):
             user = session.get("user")
             if not user:
                 return redirect(url_for("login", next=request.path))
+            db()
             if groups and user["group"] not in groups:
                 abort(403)
             return fn(*a, **kw)
@@ -147,6 +153,11 @@ def dt(v):
 @app.errorhandler(403)
 def forbidden(_):
     return render_template("error.html", msg="Раздел недоступен для вашей роли"), 403
+
+
+@app.errorhandler(401)
+def session_expired(_):
+    return redirect(url_for("login"))
 
 
 @app.route("/login", methods=["GET", "POST"])

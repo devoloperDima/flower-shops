@@ -104,6 +104,16 @@ BEGIN
      WHERE e.employee_id = u.employee_id;
 END $$;
 
+-- Проверка сохранённой веб-сессии при каждом запросе, без повторного ввода пароля.
+CREATE FUNCTION fn_session_valid(p_user int, p_employee int, p_group text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+    SELECT EXISTS (
+        SELECT 1 FROM app_user u JOIN employee e USING (employee_id) JOIN position p USING (position_id)
+         WHERE u.user_id = p_user AND u.employee_id = p_employee AND p.db_group = p_group
+           AND u.is_active AND u.failed_attempts < 5 AND e.is_active);
+$$;
+GRANT EXECUTE ON FUNCTION fn_session_valid(int, int, text) TO flower_app;
+
 -- Пользователь: смена собственного пароля
 CREATE PROCEDURE sp_change_own_password(p_old text, p_new text)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$

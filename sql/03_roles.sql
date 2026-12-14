@@ -127,15 +127,42 @@ BEGIN
     RETURN crypt(p_password, gen_salt('bf', 10));
 END $$;
 
+-- Служебные и чужие роли PostgreSQL нельзя изменять через учётные записи ИС.
+CREATE FUNCTION fn_assert_managed_login(p_employee_id int, p_login text) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+    r pg_roles%ROWTYPE;
+BEGIN
+    SELECT * INTO r FROM pg_roles WHERE rolname = p_login;
+    IF p_login = 'postgres' OR p_login = 'flower_app' OR p_login ~ '^(pg_|grp_)'
+       OR coalesce(r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls, false) THEN
+        RAISE EXCEPTION 'Имя % зарезервировано для служебной роли', p_login USING ERRCODE = '42501';
+    END IF;
+    IF r.oid IS NOT NULL AND NOT EXISTS (
+            SELECT 1 FROM app_user WHERE employee_id = p_employee_id AND login = p_login
+              AND shobj_description(r.oid, 'pg_authid') = format('flower_shop employee_id=%s', p_employee_id)) THEN
+        RAISE EXCEPTION 'Роль % не принадлежит этой учётной записи', p_login USING ERRCODE = '42501';
+    END IF;
+END $$;
+
 -- Администратор: выдача логина и пароля. При p_db_role = true дополнительно
 -- создаётся роль PostgreSQL (пароль хранится сервером в виде SCRAM-SHA-256)
 -- и включается в группу, соответствующую должности.
 CREATE PROCEDURE sp_admin_create_user(p_employee_id int, p_login text, p_password text,
                                       p_db_role boolean DEFAULT false)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+SET password_encryption = 'scram-sha-256' AS $$
 DECLARE
     v_group text;
+    v_old_login text;
 BEGIN
+    p_login := lower(p_login);
+    SELECT login INTO v_old_login FROM app_user WHERE employee_id = p_employee_id FOR UPDATE;
+    PERFORM fn_assert_managed_login(p_employee_id, p_login);
+    IF v_old_login IS DISTINCT FROM p_login
+       AND EXISTS (SELECT 1 FROM pg_roles WHERE rolname = v_old_login) THEN
+        RAISE EXCEPTION 'Нельзя менять логин учётной записи с прямой ролью PostgreSQL';
+    END IF;
     SELECT p.db_group INTO v_group
       FROM employee e JOIN position p USING (position_id) WHERE e.employee_id = p_employee_id;
     IF v_group IS NULL THEN
@@ -155,6 +182,7 @@ BEGIN
             EXECUTE format('CREATE ROLE %I LOGIN PASSWORD %L', lower(p_login), p_password);
         END IF;
         EXECUTE format('GRANT %I TO %I', v_group, lower(p_login));
+        EXECUTE format('COMMENT ON ROLE %I IS %L', p_login, format('flower_shop employee_id=%s', p_employee_id));
     END IF;
 END $$;
 
@@ -165,7 +193,13 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
 SET password_encryption = 'scram-sha-256' AS $$
 DECLARE
     v_login text;
+    v_employee int;
 BEGIN
+    SELECT login, employee_id INTO v_login, v_employee FROM app_user WHERE user_id = p_user_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Пользователь % не найден', p_user_id;
+    END IF;
+    PERFORM fn_assert_managed_login(v_employee, v_login);
     UPDATE app_user
        SET is_active = p_active, failed_attempts = 0,
            password_hash = CASE WHEN p_new_password IS NULL THEN password_hash
@@ -226,5 +260,7 @@ BEGIN
             EXECUTE format('ALTER ROLE %I LOGIN PASSWORD %L', r.login, r.verifier);
         END IF;
         EXECUTE format('GRANT %I TO %I', r.grp, r.login);
+        EXECUTE format('COMMENT ON ROLE %I IS %L', r.login,
+                       (SELECT format('flower_shop employee_id=%s', employee_id) FROM app_user WHERE login = r.login));
     END LOOP;
 END $users$;

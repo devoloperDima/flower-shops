@@ -286,8 +286,9 @@ CREATE TABLE stock_movement (
     order_id    bigint        REFERENCES orders ON DELETE SET NULL,
     product_id  int           REFERENCES product,
     moved_at    timestamptz   NOT NULL DEFAULT now(),
-    employee_id int           REFERENCES employee,
-    CHECK (kind NOT IN ('consume', 'return') OR order_id IS NOT NULL)
+    employee_id int           REFERENCES employee
+    -- Наличие заказа для новых списаний проверяет триггер stock_movement_order.
+    -- ON DELETE SET NULL сохраняет движения после удаления заказа.
 );
 
 -- Заявки на закупку (флорист / менеджер / автоматически при нехватке)

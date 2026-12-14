@@ -160,6 +160,21 @@ CREATE TRIGGER product_material_changed
     AFTER INSERT OR UPDATE OR DELETE ON product_material
     FOR EACH ROW EXECUTE FUNCTION trg_product_material_changed();
 
+-- После удаления заказа журнал сохраняется без ссылки; новые расходы без заказа запрещены.
+CREATE FUNCTION trg_stock_movement_order() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+    IF NEW.kind IN ('consume', 'return') AND NEW.order_id IS NULL
+       AND (TG_OP = 'INSERT' OR OLD.order_id IS NULL
+            OR EXISTS (SELECT 1 FROM orders WHERE order_id = OLD.order_id)) THEN
+        RAISE EXCEPTION 'Для списания или возврата необходимо указать заказ' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER stock_movement_order
+    BEFORE INSERT OR UPDATE OF kind, order_id ON stock_movement
+    FOR EACH ROW EXECUTE FUNCTION trg_stock_movement_order();
+
 -- Списание материалов под позицию заказа по принципу FEFO
 -- (первыми расходуются партии с ближайшим сроком свежести)
 CREATE FUNCTION fn_consume_materials(p_order bigint, p_product int, p_qty int) RETURNS void
@@ -178,6 +193,7 @@ BEGIN
               WHERE pm.product_id = p_product
                 AND NOT EXISTS (SELECT 1 FROM order_exclusion x
                                  WHERE x.order_id = p_order AND x.material_id = pm.material_id)
+              ORDER BY pm.material_id
     LOOP
         IF fn_material_stock(v_shop, r.material_id) < r.need THEN
             RAISE EXCEPTION 'Недостаточно материала «%»: требуется %, в наличии %',
@@ -199,6 +215,10 @@ BEGIN
             v_need := v_need - v_take;
             EXIT WHEN v_need <= 0;
         END LOOP;
+        IF v_need > 0 THEN
+            RAISE EXCEPTION 'Недостаточно материала «%» после резервирования: не хватает %', r.name, v_need
+                USING ERRCODE = 'FLW02';
+        END IF;
     END LOOP;
 END $$;
 
@@ -741,6 +761,8 @@ BEGIN
     IF NOT (p_shop = ANY (fn_my_shops())) THEN
         RAISE EXCEPTION 'Нет доступа к магазину %', p_shop USING ERRCODE = '42501';
     END IF;
+    -- Общие сотрудники работают только в одном городе; резервируем его мощность последовательно.
+    PERFORM pg_advisory_xact_lock(1718382450, city_id) FROM shop WHERE shop_id = p_shop;
     IF NOT fn_items_available(p_shop, p_items, p_exclude_materials) THEN
         SELECT jsonb_agg(a) INTO v_alts
           FROM fn_suggest_alternatives(p_shop, p_due, p_items, p_kind, 3, p_exclude_materials) a WHERE a.alt_type = 'other_shop';
