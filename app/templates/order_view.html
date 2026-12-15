@@ -3,6 +3,7 @@
 <div class="d-flex align-items-center gap-3 mb-2"><h4 class="mb-0">Заказ № {{ o.order_id }}</h4>
 <span class="badge fs-6 bg-{{ STATUS_COLOR[o.status] }}">{{ STATUS[o.status] }}</span>
 <span class="text-muted">{{ o.shop_name }} · {{ KIND[o.kind] }} · к {{ o.due_at|dt }}</span></div>
+{% if user.group in ('grp_admin','grp_manager') and o.status in ('new','accepted') %}<a class="btn btn-sm btn-outline-secondary mb-3" href="{{ url_for('order_edit',order_id=o.order_id) }}">Редактировать заказ</a>{% endif %}
 <div class="row g-3">
 <div class="col-lg-7">
   <div class="card p-3 mb-3"><h6>Состав</h6>

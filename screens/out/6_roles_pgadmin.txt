@@ -1,0 +1,11 @@
+   группа    |                  назначение                  | вход |                участники
+-------------+----------------------------------------------+------+------------------------------------------
+ grp_admin   | Администраторы ИС: полный доступ             | f    | admin, flower_app (NOINHERIT)
+ grp_analyst | Аналитики: чтение всех данных и отчёты       | f    | analyst, flower_app (NOINHERIT)
+ grp_florist | Флористы: сборка заказов, просмотр запасов, .| f    | florist.lebedeva, florist.morozova, flow.
+             |.заявки на закупку                            |      |.er_app (NOINHERIT)
+ grp_manager | Менеджеры: заказы и склад своего магазина    | f    | flower_app (NOINHERIT), manager.popova, .
+             |                                              |      |.manager.sokolova, manager.volkov
+ grp_seller  | Продавцы: ассортимент и оформление заказов с.| f    | flower_app (NOINHERIT), seller.belov, se.
+             |.воего магазина                               |      |.ller.semenov
+(5 rows)

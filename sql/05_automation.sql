@@ -5,29 +5,11 @@
 SET timezone TO 'Europe/Moscow';
 
 -- =====================================================================
--- 2. Сотрудники
--- =====================================================================
-
--- Город в employee_shop подставляется из карточки сотрудника
-CREATE FUNCTION trg_employee_shop_city() RETURNS trigger
-LANGUAGE plpgsql AS $$
-BEGIN
-    IF NEW.city_id IS NULL THEN
-        SELECT city_id INTO NEW.city_id FROM employee WHERE employee_id = NEW.employee_id;
-    END IF;
-    RETURN NEW;
-END $$;
-
-CREATE TRIGGER employee_shop_city
-    BEFORE INSERT ON employee_shop
-    FOR EACH ROW EXECUTE FUNCTION trg_employee_shop_city();
-
--- =====================================================================
 -- 3. Склад и автоматическая доступность позиций
 -- =====================================================================
 
 -- Текущий (не просроченный) остаток материала в магазине
-CREATE FUNCTION fn_material_stock(p_shop int, p_material int) RETURNS numeric
+CREATE FUNCTION fn_material_stock_internal(p_shop int, p_material int) RETURNS numeric
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
     SELECT coalesce(sum(qty_left), 0)
       FROM stock_batch
@@ -36,37 +18,30 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 $$;
 
 -- Сколько единиц позиции можно собрать из текущих остатков
-CREATE FUNCTION fn_max_producible(p_shop int, p_product int) RETURNS int
+CREATE FUNCTION fn_max_producible_internal(p_shop int, p_product int) RETURNS int
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
-    SELECT coalesce(min(floor(fn_material_stock(p_shop, pm.material_id) / pm.quantity))::int, 999)
+    SELECT coalesce(min(floor(fn_material_stock_internal(p_shop, pm.material_id) / pm.quantity))::int, 999)
       FROM product_material pm
      WHERE pm.product_id = p_product;
 $$;
 
--- Пересчёт флага доступности. Позиция доступна, если по каждому материалу
--- техкарты остатка хватает хотя бы на одну единицу.
-CREATE FUNCTION fn_refresh_availability(p_shop int DEFAULT NULL, p_material int DEFAULT NULL,
-                                        p_product int DEFAULT NULL) RETURNS int
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-DECLARE
-    v_cnt int;
+-- Остатки чужих магазинов нельзя получать прямым вызовом функций.
+CREATE FUNCTION fn_material_stock(p_shop int, p_material int) RETURNS numeric
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
 BEGIN
-    UPDATE shop_product sp
-       SET is_available = a.ok
-      FROM (SELECT s.shop_id, s.product_id,
-                   NOT EXISTS (SELECT 1 FROM product_material pm
-                                WHERE pm.product_id = s.product_id
-                                  AND pm.quantity > fn_material_stock(s.shop_id, pm.material_id)) AS ok
-              FROM shop_product s
-             WHERE (p_shop    IS NULL OR s.shop_id = p_shop)
-               AND (p_product IS NULL OR s.product_id = p_product)
-               AND (p_material IS NULL OR EXISTS (SELECT 1 FROM product_material pm2
-                                                   WHERE pm2.product_id = s.product_id
-                                                     AND pm2.material_id = p_material))) a
-     WHERE sp.shop_id = a.shop_id AND sp.product_id = a.product_id
-       AND sp.is_available IS DISTINCT FROM a.ok;
-    GET DIAGNOSTICS v_cnt = ROW_COUNT;
-    RETURN v_cnt;
+    IF NOT fn_can_access_shop(p_shop) THEN
+        RAISE EXCEPTION 'Нет доступа к магазину %', p_shop USING ERRCODE = '42501';
+    END IF;
+    RETURN fn_material_stock_internal(p_shop, p_material);
+END $$;
+
+CREATE FUNCTION fn_max_producible(p_shop int, p_product int) RETURNS int
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+    IF NOT fn_can_access_shop(p_shop) THEN
+        RAISE EXCEPTION 'Нет доступа к магазину %', p_shop USING ERRCODE = '42501';
+    END IF;
+    RETURN fn_max_producible_internal(p_shop, p_product);
 END $$;
 
 -- Партия: срок годности по умолчанию и начальный остаток
@@ -89,7 +64,7 @@ CREATE TRIGGER stock_batch_defaults
     BEFORE INSERT ON stock_batch
     FOR EACH ROW EXECUTE FUNCTION trg_stock_batch_defaults();
 
--- После любого изменения склада: журнал прихода, пересчёт доступности,
+-- После изменения склада: журнал прихода и
 -- автоматическая заявка на закупку при падении остатка ниже минимума
 CREATE FUNCTION trg_stock_batch_changed() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -110,9 +85,7 @@ BEGIN
         VALUES (NEW.batch_id, 'receipt', NEW.qty_received, NEW.received_at, current_employee_id());
     END IF;
 
-    PERFORM fn_refresh_availability(r.shop_id, r.material_id);
-
-    v_stock := fn_material_stock(r.shop_id, r.material_id);
+    v_stock := fn_material_stock_internal(r.shop_id, r.material_id);
     SELECT min_stock INTO v_min FROM material WHERE material_id = r.material_id;
 
     IF v_stock < v_min AND NOT EXISTS (
@@ -131,34 +104,6 @@ END $$;
 CREATE TRIGGER stock_batch_changed
     AFTER INSERT OR DELETE OR UPDATE OF qty_left, expires_on ON stock_batch
     FOR EACH ROW EXECUTE FUNCTION trg_stock_batch_changed();
-
--- Новая позиция в ассортименте магазина — сразу вычисляем доступность
-CREATE FUNCTION trg_shop_product_availability() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-BEGIN
-    NEW.is_available := NOT EXISTS (
-        SELECT 1 FROM product_material pm
-         WHERE pm.product_id = NEW.product_id
-           AND pm.quantity > fn_material_stock(NEW.shop_id, pm.material_id));
-    RETURN NEW;
-END $$;
-
-CREATE TRIGGER shop_product_availability
-    BEFORE INSERT OR UPDATE OF product_id, shop_id ON shop_product
-    FOR EACH ROW EXECUTE FUNCTION trg_shop_product_availability();
-
--- Изменилась техкарта — пересчитать позицию во всех магазинах
-CREATE FUNCTION trg_product_material_changed() RETURNS trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
-BEGIN
-    PERFORM fn_refresh_availability(NULL, NULL,
-            CASE WHEN TG_OP = 'DELETE' THEN OLD.product_id ELSE NEW.product_id END);
-    RETURN NULL;
-END $$;
-
-CREATE TRIGGER product_material_changed
-    AFTER INSERT OR UPDATE OR DELETE ON product_material
-    FOR EACH ROW EXECUTE FUNCTION trg_product_material_changed();
 
 -- После удаления заказа журнал сохраняется без ссылки; новые расходы без заказа запрещены.
 CREATE FUNCTION trg_stock_movement_order() RETURNS trigger
@@ -195,9 +140,9 @@ BEGIN
                                  WHERE x.order_id = p_order AND x.material_id = pm.material_id)
               ORDER BY pm.material_id
     LOOP
-        IF fn_material_stock(v_shop, r.material_id) < r.need THEN
+        IF fn_material_stock_internal(v_shop, r.material_id) < r.need THEN
             RAISE EXCEPTION 'Недостаточно материала «%»: требуется %, в наличии %',
-                  r.name, r.need, fn_material_stock(v_shop, r.material_id)
+                  r.name, r.need, fn_material_stock_internal(v_shop, r.material_id)
                   USING ERRCODE = 'FLW02';
         END IF;
 
@@ -242,7 +187,7 @@ BEGIN
     END LOOP;
 END $$;
 
--- Списание просроченных партий и ежедневный пересчёт доступности
+-- Списание просроченных партий доступных магазинов
 -- (рекомендуется запуск по расписанию, например pg_cron:
 --  SELECT cron.schedule('0 6 * * *', 'CALL sp_daily_maintenance()'); )
 CREATE PROCEDURE sp_daily_maintenance()
@@ -251,13 +196,13 @@ DECLARE
     b record;
 BEGIN
     FOR b IN SELECT batch_id, qty_left FROM stock_batch
-              WHERE qty_left > 0 AND expires_on < current_date FOR UPDATE
+              WHERE qty_left > 0 AND expires_on < current_date
+                AND fn_can_access_shop(shop_id) FOR UPDATE
     LOOP
         INSERT INTO stock_movement (batch_id, kind, quantity, employee_id)
         VALUES (b.batch_id, 'writeoff', b.qty_left, current_employee_id());
         UPDATE stock_batch SET qty_left = 0 WHERE batch_id = b.batch_id;
     END LOOP;
-    PERFORM fn_refresh_availability();
 END $$;
 
 -- Ручная корректировка остатка партии (инвентаризация) — менеджер
@@ -345,8 +290,12 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Позиция % отсутствует в ассортименте магазина %', NEW.product_id, v_shop;
     END IF;
-    IF NOT v_sale AND v_status NOT IN ('completed', 'cancelled') THEN
-        RAISE EXCEPTION 'Позиция % снята с продажи в магазине %', NEW.product_id, v_shop;
+    IF NOT v_sale THEN
+        IF TG_OP <> 'UPDATE' THEN
+            RAISE EXCEPTION 'Позиция % снята с продажи в магазине %', NEW.product_id, v_shop;
+        ELSIF NEW.product_id <> OLD.product_id THEN
+            RAISE EXCEPTION 'Позиция % снята с продажи в магазине %', NEW.product_id, v_shop;
+        END IF;
     END IF;
     NEW.unit_price := coalesce(NEW.unit_price, v_price);
     RETURN NEW;
@@ -704,15 +653,15 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
     SELECT NOT EXISTS (
         SELECT 1 FROM items i
          WHERE i.product_id IS NULL OR i.qty IS NULL OR i.qty <= 0
-            OR NOT EXISTS (SELECT 1 FROM shop_product sp
+            OR NOT EXISTS (SELECT 1 FROM shop_product sp JOIN product pr USING (product_id)
                             WHERE sp.shop_id = p_shop AND sp.product_id = i.product_id
-                              AND sp.is_on_sale))
+                              AND sp.is_on_sale AND NOT pr.is_archived))
        AND NOT EXISTS (
         SELECT pm.material_id
           FROM items i JOIN product_material pm USING (product_id)
          WHERE NOT (pm.material_id = ANY (coalesce(p_exclude_materials, '{}'::int[])))
          GROUP BY pm.material_id
-        HAVING sum(pm.quantity * i.qty) > fn_material_stock(p_shop, pm.material_id));
+        HAVING sum(pm.quantity * i.qty) > fn_material_stock_internal(p_shop, pm.material_id));
 $$;
 
 -- Подбор альтернатив, если магазин не успевает выполнить заказ к сроку:
@@ -788,7 +737,7 @@ CREATE FUNCTION fn_create_order(p_shop int, p_customer_phone text, p_customer_na
                                 p_card_text text DEFAULT NULL,
                                 p_wishes text DEFAULT NULL,
                                 p_exclude_materials int[] DEFAULT NULL) RETURNS bigint
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
     v_reason   text;
     v_alts     jsonb;
@@ -798,7 +747,7 @@ BEGIN
     IF p_items IS NULL OR jsonb_array_length(p_items) = 0 THEN
         RAISE EXCEPTION 'Заказ должен содержать хотя бы одну позицию';
     END IF;
-    IF NOT (p_shop = ANY (fn_my_shops())) THEN
+    IF NOT fn_can_access_shop(p_shop) OR fn_actor_group() NOT IN ('grp_admin', 'grp_manager', 'grp_seller') THEN
         RAISE EXCEPTION 'Нет доступа к магазину %', p_shop USING ERRCODE = '42501';
     END IF;
     -- Общие сотрудники работают только в одном городе; резервируем его мощность последовательно.
@@ -821,7 +770,7 @@ BEGIN
     END IF;
 
     INSERT INTO customer (full_name, phone) VALUES (p_customer_name, p_customer_phone)
-    ON CONFLICT (phone) DO UPDATE SET full_name = coalesce(EXCLUDED.full_name, customer.full_name)
+    ON CONFLICT (phone) DO UPDATE SET full_name = customer.full_name
     RETURNING customer_id INTO v_customer;
 
     INSERT INTO orders (shop_id, customer_id, kind, due_at, delivery_address,
@@ -845,6 +794,73 @@ END $$;
 -- ---------------------------------------------------------------------
 -- Права на функции и процедуры
 -- ---------------------------------------------------------------------
+CREATE PROCEDURE sp_update_order(p_order bigint, p_due timestamptz, p_kind order_kind,
+                                 p_items jsonb, p_delivery_address text DEFAULT NULL,
+                                 p_color_palette text DEFAULT NULL, p_card_text text DEFAULT NULL,
+                                 p_wishes text DEFAULT NULL, p_exclude_materials int[] DEFAULT NULL)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+    o orders%ROWTYPE;
+    v_reason text;
+    v_prices jsonb;
+BEGIN
+    SELECT * INTO o FROM orders WHERE order_id = p_order;
+    IF NOT FOUND OR NOT fn_can_access_shop(o.shop_id)
+       OR coalesce(fn_actor_group(), '') NOT IN ('grp_admin', 'grp_manager') THEN
+        RAISE EXCEPTION 'Заказ не найден или недоступен' USING ERRCODE = '42501';
+    END IF;
+    PERFORM pg_advisory_xact_lock(1718382450, city_id) FROM shop WHERE shop_id = o.shop_id;
+    SELECT * INTO o FROM orders WHERE order_id = p_order FOR UPDATE;
+    IF o.status NOT IN ('new', 'accepted') THEN
+        RAISE EXCEPTION 'Редактировать можно только новый или принятый заказ';
+    END IF;
+    IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) = 0 THEN
+        RAISE EXCEPTION 'Заказ должен содержать хотя бы одну позицию';
+    END IF;
+    SELECT jsonb_object_agg(product_id::text, unit_price) INTO v_prices FROM order_item WHERE order_id = p_order;
+    IF (SELECT count(DISTINCT i->>'product_id') FROM jsonb_array_elements(p_items) i) <> jsonb_array_length(p_items) THEN
+        RAISE EXCEPTION 'Позиции заказа не должны повторяться';
+    END IF;
+    PERFORM fn_return_materials(p_order);
+    DELETE FROM order_item WHERE order_id = p_order
+        AND product_id NOT IN (SELECT (i->>'product_id')::int FROM jsonb_array_elements(p_items) i);
+    DELETE FROM order_exclusion WHERE order_id = p_order;
+    INSERT INTO order_exclusion (order_id, material_id)
+    SELECT p_order, unnest(p_exclude_materials) ON CONFLICT DO NOTHING;
+    UPDATE orders SET due_at = p_due, kind = p_kind,
+           delivery_address = CASE WHEN p_kind = 'delivery' THEN nullif(trim(p_delivery_address), '') END,
+           florist_id = NULL, courier_id = NULL,
+           color_palette = p_color_palette, card_text = p_card_text, wishes = p_wishes
+     WHERE order_id = p_order;
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements(p_items) i
+                WHERE coalesce((i->>'qty')::int,0) <= 0
+                   OR NOT EXISTS (SELECT 1 FROM shop_product sp JOIN product pr USING(product_id)
+                                   WHERE sp.shop_id=o.shop_id AND sp.product_id=(i->>'product_id')::int
+                                     AND ((sp.is_on_sale AND NOT pr.is_archived) OR v_prices ? (i->>'product_id'))))
+       OR EXISTS (SELECT pm.material_id FROM jsonb_array_elements(p_items) i
+                   JOIN product_material pm ON pm.product_id=(i->>'product_id')::int
+                  WHERE NOT (pm.material_id=ANY(coalesce(p_exclude_materials,'{}'::int[])))
+                  GROUP BY pm.material_id
+                 HAVING sum(pm.quantity*(i->>'qty')::int)>fn_material_stock_internal(o.shop_id,pm.material_id)) THEN
+        RAISE EXCEPTION 'Не хватает материалов для нового состава заказа' USING ERRCODE = 'FLW02';
+    END IF;
+    v_reason := fn_check_capacity(o.shop_id, p_due, fn_items_minutes(p_items), p_kind, p_order);
+    IF v_reason IS NOT NULL THEN
+        RAISE EXCEPTION 'Магазин не успевает: %', v_reason USING ERRCODE = 'FLW01';
+    END IF;
+    UPDATE order_item oi SET quantity=(i->>'qty')::smallint
+      FROM jsonb_array_elements(p_items) i
+     WHERE oi.order_id=p_order AND oi.product_id=(i->>'product_id')::int;
+    INSERT INTO order_item (order_id, product_id, quantity)
+    SELECT p_order, (i->>'product_id')::int, (i->>'qty')::int FROM jsonb_array_elements(p_items) i
+     WHERE NOT (coalesce(v_prices,'{}'::jsonb) ? (i->>'product_id'));
+    UPDATE orders SET florist_id=o.florist_id,
+           courier_id=CASE WHEN p_kind='delivery' THEN o.courier_id END WHERE order_id=p_order;
+END $$;
+
+GRANT EXECUTE ON PROCEDURE sp_update_order(bigint, timestamptz, order_kind, jsonb, text, text, text, text, int[])
+    TO grp_manager;
+
 GRANT EXECUTE ON FUNCTION fn_material_stock(int, int), fn_max_producible(int, int), fn_delivery_minutes()
     TO grp_admin, grp_analyst, grp_manager, grp_florist, grp_seller;
 GRANT EXECUTE ON FUNCTION fn_create_order(int, text, text, order_kind, timestamptz, jsonb, text, text, text, text, int[]),
@@ -856,8 +872,6 @@ GRANT EXECUTE ON PROCEDURE sp_adjust_stock(int, numeric), sp_receive_purchase(in
                            sp_daily_maintenance()
     TO grp_manager;
 
--- Данные этапа 2 загружены до появления триггеров — сверяем доступность один раз
-SELECT fn_refresh_availability() AS availability_rows_changed;
 
 GRANT EXECUTE ON FUNCTION fn_check_assigned_staff(bigint,int,timestamptz,order_kind,int,int)
     TO grp_manager, grp_florist, grp_seller;

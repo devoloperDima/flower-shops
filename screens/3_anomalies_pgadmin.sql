@@ -6,7 +6,7 @@ LANGUAGE plpgsql AS $$
 DECLARE
     ops text[][] := ARRAY[
         ['Сотрудник из Москвы -> магазин в Санкт-Петербурге',
-         'INSERT INTO employee_shop (employee_id, shop_id, city_id) VALUES (6, 5, 1)'],
+         'INSERT INTO employee_shop (employee_id, shop_id) VALUES (6, 5)'],
         ['Пароль открытым текстом',
          'INSERT INTO app_user (employee_id, login, password_hash) VALUES (7, ''test'', ''qwerty123'')'],
         ['Неверный почтовый индекс',

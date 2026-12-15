@@ -1,4 +1,4 @@
-"""Оформляет вывод psql из out/*.txt в PNG в виде окна терминала (report/img/scr_*.png)."""
+
 import html
 import pathlib
 import re

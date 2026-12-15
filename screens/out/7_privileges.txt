@@ -1,0 +1,102 @@
+                                              Access privileges
+ Schema |  Name  | Type  |    Access privileges    |   Column privileges    |            Policies
+--------+--------+-------+-------------------------+------------------------+---------------------------------
+ public | orders | table | postgres=arwdDxtm/postg.| status:               +| admin_all:                     +
+        |        |       |.res                    +|   grp_florist=w/postgr.|   (u): true                    +
+        |        |       | grp_admin=arwdDxtm/post.|.es                    +|   (c): true                    +
+        |        |       |.gres                   +|   grp_seller=w/postgre.|   to: grp_admin                +
+        |        |       | grp_analyst=r/postgres +|.s                     +| analyst_read (r):              +
+        |        |       | grp_manager=arwd/postgr.| florist_id:           +|   (u): true                    +
+        |        |       |.es                     +|   grp_florist=w/postgr.|   to: grp_analyst              +
+        |        |       | grp_florist=r/postgres +|.es                    +| staff_read (r):                +
+        |        |       | grp_seller=ar/postgres  | courier_id:           +|   (u): (shop_id = ANY (fn_my_sh.
+        |        |       |                         |   grp_seller=w/postgre.|.ops()))                        +
+        |        |       |                         |.s                      |   to: grp_florist, grp_manager,.
+        |        |       |                         |                        |. grp_seller                    +
+        |        |       |                         |                        | staff_insert (a):              +
+        |        |       |                         |                        |   (c): (shop_id = ANY (fn_my_sh.
+        |        |       |                         |                        |.ops()))                        +
+        |        |       |                         |                        |   to: grp_manager, grp_seller  +
+        |        |       |                         |                        | staff_update (w):              +
+        |        |       |                         |                        |   (u): (shop_id = ANY (fn_my_sh.
+        |        |       |                         |                        |.ops()))                        +
+        |        |       |                         |                        |   (c): (shop_id = ANY (fn_my_sh.
+        |        |       |                         |                        |.ops()))                        +
+        |        |       |                         |                        |   to: grp_florist, grp_manager,.
+        |        |       |                         |                        |. grp_seller                    +
+        |        |       |                         |                        | manager_delete (d):            +
+        |        |       |                         |                        |   (u): (shop_id = ANY (fn_my_sh.
+        |        |       |                         |                        |.ops()))                        +
+        |        |       |                         |                        |   to: grp_manager
+(1 row)
+
+                                              Access privileges
+ Schema |   Name   | Type  |     Access privileges     |    Column privileges    |          Policies
+--------+----------+-------+---------------------------+-------------------------+----------------------------
+ public | employee | table | postgres=arwdDxtm/postgre.| employee_id:           +| admin_all:                +
+        |          |       |.s                        +|   grp_manager=r/postgre.|   (u): true               +
+        |          |       | grp_admin=arwdDxtm/postgr.|.s                      +|   (c): true               +
+        |          |       |.es                       +|   grp_florist=r/postgre.|   to: grp_admin           +
+        |          |       | grp_analyst=r/postgres    |.s                      +| analyst_read (r):         +
+        |          |       |                           |   grp_seller=r/postgres+|   (u): true               +
+        |          |       |                           | last_name:             +|   to: grp_analyst         +
+        |          |       |                           |   grp_manager=r/postgre.| manager_read (r):         +
+        |          |       |                           |.s                      +|   (u): (EXISTS ( SELECT 1 +
+        |          |       |                           |   grp_florist=r/postgre.|    FROM employee_shop es  +
+        |          |       |                           |.s                      +|   WHERE ((es.employee_id =.
+        |          |       |                           |   grp_seller=r/postgres+|. employee.employee_id) AND.
+        |          |       |                           | first_name:            +|. (es.shop_id = ANY (fn_my_.
+        |          |       |                           |   grp_manager=r/postgre.|.shops())))))              +
+        |          |       |                           |.s                      +|   to: grp_manager         +
+        |          |       |                           |   grp_florist=r/postgre.| self_read (r):            +
+        |          |       |                           |.s                      +|   (u): (employee_id = curr.
+        |          |       |                           |   grp_seller=r/postgres+|.ent_employee_id())        +
+        |          |       |                           | middle_name:           +|   to: grp_florist, grp_sel.
+        |          |       |                           |   grp_manager=r/postgre.|.ler
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_florist=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_seller=r/postgres+|
+        |          |       |                           | hire_date:             +|
+        |          |       |                           |   grp_manager=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_florist=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_seller=r/postgres+|
+        |          |       |                           | phone:                 +|
+        |          |       |                           |   grp_manager=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_florist=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_seller=r/postgres+|
+        |          |       |                           | email:                 +|
+        |          |       |                           |   grp_manager=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_florist=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_seller=r/postgres+|
+        |          |       |                           | position_id:           +|
+        |          |       |                           |   grp_manager=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_florist=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_seller=r/postgres+|
+        |          |       |                           | city_id:               +|
+        |          |       |                           |   grp_manager=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_florist=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_seller=r/postgres+|
+        |          |       |                           | about:                 +|
+        |          |       |                           |   grp_manager=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_florist=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_seller=r/postgres+|
+        |          |       |                           | is_active:             +|
+        |          |       |                           |   grp_manager=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_florist=r/postgre.|
+        |          |       |                           |.s                      +|
+        |          |       |                           |   grp_seller=r/postgres |
+(1 row)

@@ -1,11 +1,4 @@
-"""Замер влияния индексов (раздел «Оптимизация» отчёта).
 
-Создаёт копию БД flower_bench, наполняет её большим объёмом синтетических
-данных, выполняет типовые запросы с EXPLAIN ANALYZE без индексов из
-06_indexes.sql и с ними. Результат печатается и сохраняется в benchmark.json.
-
-Запуск: python3 07_benchmark.py "host=127.0.0.1 port=5432 user=postgres"
-"""
 import json
 import re
 import sys

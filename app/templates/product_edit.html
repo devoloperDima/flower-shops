@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block content %}
+<h4>{{ 'Редактирование букета' if product else 'Новый букет или композиция' }}</h4>
+{% set f = request.form if request.method == 'POST' else product or {} %}
+<form method="post" class="card p-3">
+<div class="row g-3">
+  <div class="col-md-5"><label class="form-label">Название</label><input name="name" class="form-control" maxlength="120" value="{{ f.name or '' }}" required></div>
+  <div class="col-md-4"><label class="form-label">Категория</label><select name="category_id" class="form-select">{% for c in categories %}<option value="{{ c.category_id }}" {{ 'selected' if f.category_id|string == c.category_id|string }}>{{ c.name }}</option>{% endfor %}</select></div>
+  <div class="col-md-3"><label class="form-label">Время сборки, мин</label><input name="assembly_minutes" class="form-control" type="number" min="1" max="480" value="{{ f.assembly_minutes or 15 }}" required></div>
+  <div class="col-12"><label class="form-label">Описание</label><textarea name="description" class="form-control">{{ f.description or '' }}</textarea></div>
+  <div class="col-12"><label class="form-check"><input name="is_archived" type="checkbox" class="form-check-input" {{ 'checked' if f.is_archived }}> Архивная позиция</label></div>
+</div>
+<h6 class="mt-3">Материалы на один букет</h6>
+<p class="small text-muted">Укажите количество используемых материалов. Ноль означает, что материал не входит в состав.</p>
+<div class="row g-2">{% for m in materials %}<div class="col-md-4"><label class="form-label small">{{ m.name }}, {{ m.unit }}</label><input class="form-control form-control-sm" name="mat_{{ m.material_id }}" type="number" step="0.01" min="0" max="999999.99" value="{{ request.form.get('mat_' ~ m.material_id, '') if request.method == 'POST' else recipe.get(m.material_id, '') }}"></div>{% endfor %}</div>
+<div class="mt-3"><button class="btn btn-flora">Сохранить</button> <a class="btn btn-outline-secondary" href="{{ url_for('assortment') }}">К ассортименту</a></div>
+</form>
+{% endblock %}

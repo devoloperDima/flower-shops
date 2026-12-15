@@ -1,0 +1,13 @@
+CREATE FUNCTION
+ № |                   операция                    |                        ответ СУБД
+---+-----------------------------------------------+----------------------------------------------------------
+ 1 | Сотрудник из Москвы -> магазин в Санкт-Петерб.| ОТКЛОНЕНО: Сотрудник может работать только в магазинах с.
+   |.урге                                          |.воего города
+ 2 | Пароль открытым текстом                       | ОТКЛОНЕНО: new row for relation "app_user" violates chec.
+   |                                               |.k constraint "app_user_password_hash_check"
+ 3 | Неверный почтовый индекс                      | ОТКЛОНЕНО: new row for relation "shop" violates check co.
+   |                                               |.nstraint "shop_postal_code_check"
+ 4 | Удаление позиции, которая продаётся           | ОТКЛОНЕНО: update or delete on table "product" violates .
+   |                                               |.foreign key constraint "shop_product_product_id_fkey" on.
+   |                                               |. table "shop_product"
+(4 rows)

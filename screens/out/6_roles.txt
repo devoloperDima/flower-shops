@@ -1,0 +1,29 @@
+   группа    | вход |                          участники
+-------------+------+--------------------------------------------------------------
+ grp_admin   | f    | admin, flower_app
+ grp_analyst | f    | analyst, flower_app
+ grp_florist | f    | florist.lebedeva, florist.morozova, flower_app
+ grp_manager | f    | flower_app, manager.popova, manager.sokolova, manager.volkov
+ grp_seller  | f    | flower_app, seller.belov, seller.semenov
+(5 rows)
+
+                                 List of roles
+    Role name     |                         Attributes
+------------------+------------------------------------------------------------
+ admin            |
+ analyst          |
+ florist.lebedeva |
+ florist.morozova |
+ flower_app       | No inheritance                                            +
+                  | 50 connections
+ grp_admin        | Cannot login
+ grp_analyst      | Cannot login
+ grp_florist      | Cannot login
+ grp_manager      | Cannot login
+ grp_seller       | Cannot login
+ manager.popova   |
+ manager.sokolova |
+ manager.volkov   |
+ postgres         | Superuser, Create role, Create DB, Replication, Bypass RLS
+ seller.belov     |
+ seller.semenov   |

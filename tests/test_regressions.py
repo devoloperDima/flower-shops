@@ -22,8 +22,8 @@ class DatabaseRegressions(unittest.TestCase):
         self.cur.execute('UPDATE employee SET is_active=true WHERE employee_id=ANY(%s)',
                          ([self.florist, self.courier],))
         for employee in (self.florist, self.courier):
-            self.cur.execute('''INSERT INTO employee_shop(employee_id, shop_id, city_id)
-                                VALUES (%s,1,1),(%s,2,1) ON CONFLICT DO NOTHING''', (employee, employee))
+            self.cur.execute('''INSERT INTO employee_shop(employee_id, shop_id)
+                                VALUES (%s,1),(%s,2) ON CONFLICT DO NOTHING''', (employee, employee))
         self.cur.execute("SELECT date_trunc('day',now()) + interval '7 days 15 hours'")
         self.due = self.cur.fetchone()[0]
         self.cur.execute("SELECT assembly_minutes FROM product WHERE product_id=3")
@@ -86,7 +86,7 @@ class DatabaseRegressions(unittest.TestCase):
     def test_other_assigned_employee_does_not_block_free_shared_florist(self):
         oid = self.create_order()
         self.cur.execute('UPDATE employee SET is_active=true WHERE employee_id=%s',(self.other_florist,))
-        self.cur.execute('''INSERT INTO employee_shop(employee_id,shop_id,city_id) VALUES(%s,1,1)
+        self.cur.execute('''INSERT INTO employee_shop(employee_id,shop_id) VALUES(%s,1)
                             ON CONFLICT DO NOTHING''',(self.other_florist,))
         self.cur.execute('UPDATE orders SET florist_id=%s WHERE order_id=%s',(self.other_florist,oid))
         self.assertIsNone(self.capacity())

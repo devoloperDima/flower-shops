@@ -59,10 +59,9 @@ INSERT INTO employee (last_name, first_name, middle_name, birth_date, hire_date,
     ('Григорьева','Вера',    'Николаевна',   '1986-04-30', '2021-04-12', '+79161000020', 'grigorieva@flora.ru',4,  82000, 1, 'Флорист, композиции в коробках');
 
 -- Места работы (сотрудник может работать в нескольких магазинах своего города)
--- city_id берётся из карточки сотрудника; составные внешние ключи не дадут
--- привязать сотрудника к магазину другого города
-INSERT INTO employee_shop (employee_id, shop_id, city_id, since)
-SELECT v.employee_id, v.shop_id, e.city_id, v.since::date
+-- Триггер запрещает магазины другого города
+INSERT INTO employee_shop (employee_id, shop_id, since)
+SELECT v.employee_id, v.shop_id, v.since::date
   FROM (VALUES
     (1, 1, '2019-02-01'), (2, 1, '2021-01-15'),
     (3, 1, '2019-03-01'), (3, 2, '2020-06-15'),
@@ -224,14 +223,7 @@ SELECT v.shop_id, v.material_id, v.supplier_id, now() - make_interval(days => v.
 INSERT INTO stock_movement (batch_id, kind, quantity, moved_at)
 SELECT batch_id, 'receipt', qty_received, received_at FROM stock_batch;
 
--- доступность позиций: по каждому материалу техкарты непросроченного остатка хватает
-UPDATE shop_product sp
-   SET is_available = NOT EXISTS (
-       SELECT 1 FROM product_material pm
-        WHERE pm.product_id = sp.product_id
-          AND pm.quantity > (SELECT coalesce(sum(b.qty_left), 0) FROM stock_batch b
-                              WHERE b.shop_id = sp.shop_id AND b.material_id = pm.material_id
-                                AND (b.expires_on IS NULL OR b.expires_on >= current_date)));
+-- Доступность вычисляется представлением по актуальной дате и остаткам.
 
 -- заявки на закупку по материалам, остаток которых ниже минимального
 INSERT INTO purchase_request (shop_id, material_id, quantity, supplier_id, is_auto, comment)

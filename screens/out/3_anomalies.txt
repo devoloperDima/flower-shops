@@ -1,0 +1,12 @@
+--- сотрудник из Москвы -> магазин в Санкт-Петербурге
+psql:/Users/yuriichernigovtsev/Documents/Мирэа/flower-shops/screens/3_anomalies.sql:2: ERROR:  Сотрудник может работать только в магазинах своего города
+CONTEXT:  PL/pgSQL function trg_workplace_city() line 7 at RAISE
+--- пароль открытым текстом
+psql:/Users/yuriichernigovtsev/Documents/Мирэа/flower-shops/screens/3_anomalies.sql:4: ERROR:  new row for relation "app_user" violates check constraint "app_user_password_hash_check"
+DETAIL:  Failing row contains (11, 7, test, qwerty123, f, 0, 2026-12-15 14:43:33.571985+03, null).
+--- неверный почтовый индекс
+psql:/Users/yuriichernigovtsev/Documents/Мирэа/flower-shops/screens/3_anomalies.sql:6: ERROR:  new row for relation "shop" violates check constraint "shop_postal_code_check"
+DETAIL:  Failing row contains (1, Флора на Тверской, 1, 1, ул. Тверская, д. 15, 12345 , +74951110001, tverskaya@flora.ru, 09:00:00, 21:00:00, 3, 55.765000, 37.605000, 2019-03-01, t).
+--- удаление позиции, которая продаётся
+psql:/Users/yuriichernigovtsev/Documents/Мирэа/flower-shops/screens/3_anomalies.sql:8: ERROR:  update or delete on table "product" violates foreign key constraint "shop_product_product_id_fkey" on table "shop_product"
+DETAIL:  Key (product_id)=(1) is still referenced from table "shop_product".

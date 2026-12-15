@@ -1,19 +1,9 @@
-"""Графический интерфейс ИС «Сеть цветочных магазинов».
 
-Приложение подключается к PostgreSQL под служебной ролью flower_app,
-проверяет логин и пароль функцией fn_authenticate (bcrypt), а затем
-для каждого запроса выполняет SET ROLE <группа пользователя> и передаёт
-id сотрудника в параметр app.employee_id. Поэтому все ограничения
-(привилегии, RLS, триггеры) применяет сама СУБД, а не интерфейс.
-
-Запуск:  pip install -r requirements.txt
-         FLOWER_DSN="host=localhost port=5432 dbname=flower_shop user=flower_app password=FlowerApp#2026" \
-         python app.py
-"""
 import io
 import json
 import os
 from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from functools import wraps
 
 import psycopg2
@@ -22,6 +12,7 @@ from flask import (Flask, abort, flash, g, redirect, render_template, request,
                    send_file, session, url_for)
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
+from werkzeug.datastructures import MultiDict
 
 DSN = os.environ.get(
     "FLOWER_DSN",
@@ -53,9 +44,7 @@ ROLE_STATUSES = {"grp_florist": {"assembling", "ready"},
                  "grp_seller": {"accepted", "delivering", "completed"}}
 
 
-# ---------------------------------------------------------------------------
-# База данных
-# ---------------------------------------------------------------------------
+
 def db():
     """Соединение текущего запроса, переключённое в группу пользователя."""
     if "db" not in g:
@@ -122,6 +111,16 @@ def input_date(value, label):
         abort(400, description=f'{label}: укажите дату в формате ГГГГ-ММ-ДД')
 
 
+def input_decimal(value, label, minimum=Decimal('0')):
+    try:
+        number = Decimal(str(value))
+        if not number.is_finite() or number < minimum:
+            raise InvalidOperation
+        return number
+    except (InvalidOperation, ValueError):
+        abort(400, description=f'{label}: укажите число не меньше {minimum}')
+
+
 def pg_message(e):
     if e.pgcode == "42501" or (e.diag.message_primary or "").startswith("permission denied"):
         return "Недостаточно прав для выполнения операции"
@@ -132,9 +131,7 @@ def pg_message(e):
     return e.diag.message_primary or str(e)
 
 
-# ---------------------------------------------------------------------------
-# Авторизация
-# ---------------------------------------------------------------------------
+
 def login_required(*groups):
     def deco(fn):
         @wraps(fn)
@@ -244,9 +241,7 @@ def profile():
     return render_template("profile.html", me=me)
 
 
-# ---------------------------------------------------------------------------
-# Главная
-# ---------------------------------------------------------------------------
+
 @app.route("/")
 @login_required()
 def index():
@@ -270,9 +265,7 @@ def index():
     return render_template("index.html", stats=stats)
 
 
-# ---------------------------------------------------------------------------
-# Магазины
-# ---------------------------------------------------------------------------
+
 @app.route("/shops")
 @login_required()
 def shops():
@@ -304,9 +297,7 @@ def shop_edit(shop_id=None):
                            formats=q("SELECT * FROM shop_format ORDER BY name"))
 
 
-# ---------------------------------------------------------------------------
-# Сотрудники
-# ---------------------------------------------------------------------------
+
 @app.route("/employees")
 @login_required("grp_admin", "grp_analyst", "grp_manager")
 def employees():
@@ -371,9 +362,7 @@ def employee_edit(emp_id=None):
                            shops=q("SELECT shop_id, name, city_id FROM shop ORDER BY name"))
 
 
-# ---------------------------------------------------------------------------
-# Ассортимент (с фильтрами)
-# ---------------------------------------------------------------------------
+
 @app.route("/assortment", methods=["GET", "POST"])
 @login_required("grp_admin", "grp_manager", "grp_florist", "grp_seller", "grp_analyst")
 def assortment():
@@ -384,10 +373,10 @@ def assortment():
                (f["shop_id"], f["product_id"]))
         elif f["action"] == "price" and role() == "grp_admin":
             ex("UPDATE shop_product SET price=%s WHERE shop_id=%s AND product_id=%s",
-               (f["price"], f["shop_id"], f["product_id"]))
+               (input_decimal(f["price"], "Цена", Decimal('0.01')), f["shop_id"], f["product_id"]))
         elif f["action"] == "add" and role() == "grp_admin":
             if ex("INSERT INTO shop_product (shop_id, product_id, price) VALUES (%s,%s,%s)",
-                  (f["shop_id"], f["product_id"], f["price"]))[0]:
+                  (f["shop_id"], f["product_id"], input_decimal(f["price"], "Цена", Decimal('0.01'))))[0]:
                 flash("Позиция добавлена в ассортимент", "success")
         return redirect(request.full_path)
 
@@ -400,9 +389,9 @@ def assortment():
     if a.get("search"):
         where.append("product ILIKE %s"); params.append(f"%{a['search']}%")
     if a.get("price_min"):
-        where.append("price >= %s"); params.append(a["price_min"])
+        where.append("price >= %s"); params.append(input_decimal(a["price_min"], "Цена от"))
     if a.get("price_max"):
-        where.append("price <= %s"); params.append(a["price_max"])
+        where.append("price <= %s"); params.append(input_decimal(a["price_max"], "Цена до"))
     if a.get("available"):
         where.append("is_available AND is_on_sale")
     if a.get("max_minutes"):
@@ -413,12 +402,54 @@ def assortment():
     return render_template("assortment.html", rows=rows,
                            shops=q("SELECT shop_id, name FROM shop WHERE shop_id = ANY(fn_my_shops()) ORDER BY name"),
                            categories=q("SELECT * FROM category ORDER BY name"),
-                           products=q("SELECT product_id, name FROM product WHERE NOT is_archived ORDER BY name"))
+                           products=q("SELECT product_id, name FROM product WHERE NOT is_archived ORDER BY name"),
+                           catalog=q("SELECT p.*, c.name AS category FROM product p JOIN category c USING(category_id) ORDER BY p.name")
+                           if role() == "grp_admin" else [])
 
 
-# ---------------------------------------------------------------------------
-# Заказы
-# ---------------------------------------------------------------------------
+@app.route('/products/new', methods=['GET', 'POST'])
+@app.route('/products/<int:product_id>/edit', methods=['GET', 'POST'])
+@login_required('grp_admin')
+def product_edit(product_id=None):
+    product = q('SELECT * FROM product WHERE product_id=%s', (product_id,), one=True) if product_id else None
+    if product_id and not product:
+        abort(404)
+    if request.method == 'POST':
+        f = request.form
+        minutes = input_int(f['assembly_minutes'], 'Время сборки')
+        if minutes > 480:
+            abort(400, description='Время сборки должно быть не больше 480 минут')
+        recipe = [(input_int(k[4:], 'Материал'), input_decimal(v, 'Количество материала'))
+                  for k, v in f.items() if k.startswith('mat_') and v]
+        recipe = [(mid, qty) for mid, qty in recipe if qty > 0]
+        if not f['name'].strip() or not recipe:
+            abort(400, description='Укажите название и хотя бы один материал техкарты')
+        try:
+            with db().cursor() as cur:
+                vals = (f['name'].strip(), input_int(f['category_id'], 'Категория'),
+                        f.get('description') or None, minutes, 'is_archived' in f)
+                if product_id:
+                    cur.execute('SELECT product_id FROM product WHERE product_id=%s FOR UPDATE', (product_id,))
+                    cur.execute('UPDATE product SET name=%s,category_id=%s,description=%s,assembly_minutes=%s,is_archived=%s WHERE product_id=%s', vals+(product_id,))
+                else:
+                    cur.execute('INSERT INTO product(name,category_id,description,assembly_minutes,is_archived) VALUES(%s,%s,%s,%s,%s) RETURNING product_id', vals)
+                    product_id = cur.fetchone()['product_id']
+                cur.execute('DELETE FROM product_material WHERE product_id=%s', (product_id,))
+                for mid, qty in recipe:
+                    cur.execute('INSERT INTO product_material(product_id,material_id,quantity) VALUES(%s,%s,%s)', (product_id,mid,qty))
+            db().commit()
+            flash('Букет и состав сохранены', 'success')
+            return redirect(url_for('assortment'))
+        except psycopg2.Error as exc:
+            db().rollback()
+            flash(pg_message(exc), 'danger')
+    recipe = {r['material_id']:r['quantity'] for r in q('SELECT material_id,quantity FROM product_material WHERE product_id=%s', (product_id,))} if product_id else {}
+    return render_template('product_edit.html', product=product, recipe=recipe,
+                           categories=q('SELECT * FROM category ORDER BY name'),
+                           materials=q('SELECT * FROM material ORDER BY name'))
+
+
+
 @app.route("/orders")
 @login_required("grp_admin", "grp_manager", "grp_florist", "grp_seller", "grp_analyst")
 def orders():
@@ -491,7 +522,56 @@ def order_new():
                    WHERE t.name = 'Цветы' ORDER BY m.name""")
     tomorrow = (date.today() + timedelta(days=1)).isoformat()
     return render_template("order_new.html", shops=my_shops, shop_id=shop_id, products=products,
-                           flowers=flowers, f=f, alternatives=alternatives, tomorrow=tomorrow)
+                           flowers=flowers, f=f, alternatives=alternatives, tomorrow=tomorrow, editing_id=None)
+
+
+@app.route('/orders/<int:order_id>/edit', methods=['GET', 'POST'])
+@login_required('grp_admin', 'grp_manager')
+def order_edit(order_id):
+    o = q('SELECT * FROM orders WHERE order_id=%s', (order_id,), one=True)
+    if not o:
+        abort(404)
+    if o['status'] not in ('new', 'accepted'):
+        abort(409, description='Редактировать можно только новый или принятый заказ')
+    if request.method == 'POST':
+        f = request.form
+        due_date = input_date(f['due_date'], 'Дата выдачи')
+        try:
+            datetime.strptime(f['due_time'], '%H:%M')
+        except ValueError:
+            abort(400, description='Укажите время в формате ЧЧ:ММ')
+        items = [{'product_id': input_int(k[4:], 'Товар'), 'qty': input_int(v, 'Количество', 0)}
+                 for k,v in f.items() if k.startswith('qty_') and v and input_int(v, 'Количество', 0) > 0]
+        ok, _ = ex('CALL sp_update_order(%s,%s::timestamptz,%s,%s::jsonb,%s,%s,%s,%s,%s)',
+                   (order_id, f"{due_date} {f['due_time']}", f['kind'], json.dumps(items),
+                    f.get('address') or None, f.get('palette') or None, f.get('card') or None,
+                    f.get('wishes') or None, [input_int(x,'Исключаемый материал') for x in f.getlist('exclude')] or None))
+        if ok:
+            flash('Заказ обновлён', 'success')
+            return redirect(url_for('order_view',order_id=order_id))
+    else:
+        customer = q('SELECT * FROM customer WHERE customer_id=%s',(o['customer_id'],),one=True)
+        f = MultiDict({'phone':customer['phone'],'customer':customer['full_name'],'kind':o['kind'],
+                      'due_date':o['due_at'].strftime('%Y-%m-%d'),'due_time':o['due_at'].strftime('%H:%M'),
+                      'address':o['delivery_address'],'palette':o['color_palette'],'card':o['card_text'],
+                      'wishes':o['wishes']})
+        for item in q('SELECT product_id,quantity FROM order_item WHERE order_id=%s',(order_id,)):
+            f[f"qty_{item['product_id']}"] = str(item['quantity'])
+        for item in q('SELECT material_id FROM order_exclusion WHERE order_id=%s',(order_id,)):
+            f.add('exclude',str(item['material_id']))
+    return render_template('order_new.html', editing_id=order_id, shop_id=o['shop_id'],
+                           shops=q('SELECT shop_id,name FROM shop WHERE shop_id=%s',(o['shop_id'],)),
+                           products=q('''SELECT p.product_id,p.name AS product,c.name AS category,
+                                               coalesce(oi.unit_price,sp.price) AS price,p.assembly_minutes,
+                                               fn_max_producible(sp.shop_id,p.product_id) AS can_make,
+                                               fn_max_producible(sp.shop_id,p.product_id)>0 AS is_available
+                                          FROM shop_product sp JOIN product p USING(product_id)
+                                          JOIN category c USING(category_id)
+                                          LEFT JOIN order_item oi ON oi.product_id=p.product_id AND oi.order_id=%s
+                                         WHERE sp.shop_id=%s AND ((sp.is_on_sale AND NOT p.is_archived) OR oi.order_id IS NOT NULL)
+                                         ORDER BY c.name,p.name''',(order_id,o['shop_id'])),
+                           flowers=q("SELECT m.material_id,m.name FROM material m JOIN material_type t USING(type_id) WHERE t.name='Цветы' ORDER BY m.name"),
+                           f=f, alternatives=None, tomorrow=(date.today()+timedelta(days=1)).isoformat())
 
 
 @app.route("/orders/<int:order_id>", methods=["GET", "POST"])
@@ -505,8 +585,14 @@ def order_view(order_id):
             if ex("UPDATE orders SET status=%s WHERE order_id=%s", (f["status"], order_id))[0]:
                 flash(f"Статус изменён: {STATUS[f['status']]}", "success")
         elif act == "assign":
-            ok = ex("UPDATE orders SET florist_id=%s, courier_id=%s WHERE order_id=%s",
-                    (f.get("florist_id") or None, f.get("courier_id") or None, order_id))[0]
+            if r == 'grp_seller':
+                ok = ex('UPDATE orders SET courier_id=%s WHERE order_id=%s',
+                        (f.get('courier_id') or None, order_id))[0]
+            elif r in ('grp_admin', 'grp_manager'):
+                ok = ex("UPDATE orders SET florist_id=%s, courier_id=%s WHERE order_id=%s",
+                        (f.get("florist_id") or None, f.get("courier_id") or None, order_id))[0]
+            else:
+                abort(403)
             if ok:
                 flash("Исполнители назначены", "success")
         elif act == "feedback":
@@ -563,6 +649,8 @@ def api_alternatives():
     items = [{'product_id': input_int(i.get('product_id'), 'Номер товара'),
               'qty': input_int(i.get('qty'), 'Количество')} for i in items]
     shop_id = input_int(a['shop_id'], 'Номер магазина')
+    if not q('SELECT %s = ANY(fn_my_shops()) AS allowed', (shop_id,), one=True)['allowed']:
+        abort(403)
     day = input_date(a['date'], 'Дата выдачи')
     try:
         datetime.strptime(a['time'], '%H:%M')
@@ -572,8 +660,11 @@ def api_alternatives():
         abort(400, description='Неизвестный способ получения')
     due = f"{day.isoformat()} {a['time']}"
     excluded = [input_int(x, "Исключаемый материал") for x in a.getlist("exclude")] or None
-    reason = q("SELECT fn_check_capacity(%s, %s::timestamptz, fn_items_minutes(%s::jsonb), %s) AS r",
-               (shop_id, due, json.dumps(items), a["kind"]), one=True)["r"]
+    exclude_order = input_int(a['order_id'], 'Номер заказа') if a.get('order_id') else None
+    if exclude_order and not q('SELECT order_id FROM orders WHERE order_id=%s AND shop_id=%s', (exclude_order,shop_id), one=True):
+        abort(403)
+    reason = q("SELECT fn_check_capacity(%s, %s::timestamptz, fn_items_minutes(%s::jsonb), %s, %s) AS r",
+               (shop_id, due, json.dumps(items), a["kind"], exclude_order), one=True)["r"]
     alts = [] if reason is None else q("SELECT * FROM fn_suggest_alternatives(%s, %s::timestamptz, %s::jsonb, %s, 3, %s)",
                                        (shop_id, due, json.dumps(items), a["kind"], excluded))
     return {"ok": reason is None, "reason": reason,
@@ -581,9 +672,7 @@ def api_alternatives():
                               "distance_km": float(x["distance_km"] or 0)} for x in alts]}
 
 
-# ---------------------------------------------------------------------------
-# Запасы цветов и материалов
-# ---------------------------------------------------------------------------
+
 @app.route("/stock", methods=["GET", "POST"])
 @login_required("grp_admin", "grp_manager", "grp_florist", "grp_analyst")
 def stock():
@@ -647,17 +736,15 @@ def stock():
                            materials=q("SELECT material_id, name, unit FROM material ORDER BY name"))
 
 
-# ---------------------------------------------------------------------------
-# Отчёты и статистика
-# ---------------------------------------------------------------------------
+
 def report_data(d_from, d_to):
     if input_date(d_from, 'Начало периода') > input_date(d_to, 'Конец периода'):
         abort(400, description='Начало периода должно быть не позже конца')
     return {
-        "network": q("SELECT * FROM v_report_network_revenue", one=True),
+        "network": q("SELECT * FROM fn_report_network(%s, %s)", (d_from, d_to), one=True),
         "shops": q("SELECT * FROM fn_report_revenue(%s, %s)", (d_from, d_to)),
-        "monthly": q("SELECT * FROM v_report_monthly_revenue ORDER BY month, shop_name"),
-        "products": q("SELECT * FROM v_report_product_popularity ORDER BY popularity_rank, product"),
+        "monthly": q("SELECT * FROM fn_report_monthly(%s, %s)", (d_from, d_to)),
+        "products": q("SELECT * FROM fn_report_popularity(%s, %s)", (d_from, d_to)),
         "perf": q("SELECT * FROM fn_employee_performance(%s, %s)", (d_from, d_to)),
     }
 
@@ -717,10 +804,10 @@ def reports_export():
     ws = wb.create_sheet("Сеть", 0)
     ws.append(["Показатель", "Значение"])
     ws.append(["Период отчёта", f"{d_from} — {d_to}"])
-    ws.append(["Выполнено заказов (всего)", n["orders_completed"]])
+    ws.append(["Выполнено заказов за период", n["orders_completed"]])
     ws.append(["Общий доход сети, ₽", float(n["revenue"])])
     ws.append(["Средний чек, ₽", float(n["avg_check"] or 0)])
-    ws.append(["Доход за текущий месяц, ₽", float(n["revenue_this_month"])])
+    ws.append(["Текущий месяц в пределах периода, ₽", float(n["revenue_this_month"])])
     ws.column_dimensions["A"].width, ws.column_dimensions["B"].width = 32, 24
     buf = io.BytesIO()
     wb.save(buf)

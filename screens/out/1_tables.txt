@@ -1,0 +1,28 @@
+                List of tables
+ Schema |       Name        | Type  |  Owner
+--------+-------------------+-------+----------
+ public | app_user          | table | postgres
+ public | category          | table | postgres
+ public | city              | table | postgres
+ public | customer          | table | postgres
+ public | employee          | table | postgres
+ public | employee_shop     | table | postgres
+ public | feedback          | table | postgres
+ public | material          | table | postgres
+ public | material_type     | table | postgres
+ public | order_exclusion   | table | postgres
+ public | order_item        | table | postgres
+ public | order_status_log  | table | postgres
+ public | orders            | table | postgres
+ public | position          | table | postgres
+ public | product           | table | postgres
+ public | product_material  | table | postgres
+ public | purchase_request  | table | postgres
+ public | shop              | table | postgres
+ public | shop_format       | table | postgres
+ public | shop_product      | table | postgres
+ public | stock_batch       | table | postgres
+ public | stock_movement    | table | postgres
+ public | supplier          | table | postgres
+ public | supplier_material | table | postgres
+(24 rows)

@@ -93,7 +93,7 @@ class WorkflowChecks(unittest.TestCase):
             self.assertEqual(r.status_code,409)
             self.assertIn('Нет доступных магазинов',r.get_data(as_text=True))
         # Восстановление для остальных тестов.
-        self.cur.execute("INSERT INTO employee_shop(employee_id,shop_id,city_id) SELECT employee_id,1,1 FROM app_user WHERE login='seller.semenov'")
+        self.cur.execute("INSERT INTO employee_shop(employee_id,shop_id) SELECT employee_id,1 FROM app_user WHERE login='seller.semenov'")
         self.conn.commit()
 
     def test_city_transfer_and_invalid_transfer_are_atomic(self):
@@ -116,14 +116,14 @@ class WorkflowChecks(unittest.TestCase):
             self.cur.execute('DELETE FROM employee_shop WHERE employee_id=%s',(e['employee_id'],))
             self.cur.execute('UPDATE employee SET city_id=%s WHERE employee_id=%s',(e['city_id'],e['employee_id']))
             for shop in original['shops']:
-                self.cur.execute('INSERT INTO employee_shop(employee_id,shop_id,city_id) VALUES(%s,%s,%s)',(e['employee_id'],shop,e['city_id']))
+                self.cur.execute('INSERT INTO employee_shop(employee_id,shop_id) VALUES(%s,%s)',(e['employee_id'],shop))
             self.conn.commit()
 
     def shared_orders(self, kind='pickup'):
         self.cur.execute("SELECT employee_id FROM employee JOIN position USING(position_id) WHERE position.name='Флорист' AND city_id=1 ORDER BY employee_id LIMIT 2")
         staff=[r[0] for r in self.cur.fetchall()]
         for emp in staff+[self.courier]:
-            self.cur.execute('INSERT INTO employee_shop(employee_id,shop_id,city_id) VALUES(%s,1,1),(%s,2,1) ON CONFLICT DO NOTHING',(emp,emp))
+            self.cur.execute('INSERT INTO employee_shop(employee_id,shop_id) VALUES(%s,1),(%s,2) ON CONFLICT DO NOTHING',(emp,emp))
         a=self.create_order(shop=1,kind=kind)
         self.cur.execute('UPDATE orders SET florist_id=%s WHERE order_id=%s',(staff[0],a))
         if kind=='delivery':
@@ -147,7 +147,7 @@ class WorkflowChecks(unittest.TestCase):
         position=self.value("SELECT position_id FROM position WHERE name='Курьер'")
         self.cur.execute("INSERT INTO employee(last_name,first_name,birth_date,hire_date,phone,position_id,salary,city_id) VALUES('Тест','Курьер','1990-01-01',current_date,'+79999990088',%s,50000,1) RETURNING employee_id",(position,))
         second=self.cur.fetchone()[0]
-        self.cur.execute('INSERT INTO employee_shop(employee_id,shop_id,city_id) VALUES(%s,1,1),(%s,2,1)',(second,second))
+        self.cur.execute('INSERT INTO employee_shop(employee_id,shop_id) VALUES(%s,1),(%s,2)',(second,second))
         a,b,staff=self.shared_orders('delivery')
         self.cur.execute('SAVEPOINT courier_check')
         with self.assertRaises(psycopg2.Error):

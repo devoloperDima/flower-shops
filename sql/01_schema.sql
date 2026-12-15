@@ -65,8 +65,7 @@ CREATE TABLE shop (
     opened_on      date          NOT NULL DEFAULT current_date,
     is_active      boolean       NOT NULL DEFAULT true,
     CHECK (close_time > open_time),
-    UNIQUE (city_id, address),
-    UNIQUE (shop_id, city_id)          -- нужен для составного FK в employee_shop
+    UNIQUE (city_id, address)
 );
 COMMENT ON TABLE shop IS 'Магазины сети. Количество сотрудников не хранится, а вычисляется (v_shop_info) — нет аномалий обновления';
 
@@ -87,25 +86,62 @@ CREATE TABLE employee (
     city_id      int           NOT NULL REFERENCES city,   -- город, в пределах которого работает сотрудник
     about        text,
     is_active    boolean       NOT NULL DEFAULT true,
-    CHECK (birth_date BETWEEN DATE '1940-01-01' AND hire_date - INTERVAL '16 years'),
-    UNIQUE (employee_id, city_id)
+    CHECK (birth_date BETWEEN DATE '1940-01-01' AND hire_date - INTERVAL '16 years')
 );
 COMMENT ON TABLE employee IS 'Возраст и стаж вычисляются из birth_date и hire_date (v_employee_info)';
 
 -- Сотрудник может работать в нескольких магазинах, но только одного города.
--- city_id — намеренная денормализация: employee_id -> city_id и shop_id -> city_id
--- нарушают 2НФ/3НФ этой таблицы. Два составных FK запрещают расхождение городов.
+-- Город хранится только у сотрудника и магазина; связи проверяют триггеры.
 CREATE TABLE employee_shop (
-    employee_id int  NOT NULL,
-    shop_id     int  NOT NULL,
-    city_id     int  NOT NULL,
+    employee_id int  NOT NULL REFERENCES employee ON DELETE CASCADE,
+    shop_id     int  NOT NULL REFERENCES shop ON DELETE CASCADE,
     since       date NOT NULL DEFAULT current_date,
-    PRIMARY KEY (employee_id, shop_id),
-    FOREIGN KEY (employee_id, city_id) REFERENCES employee (employee_id, city_id)
-        ON UPDATE CASCADE ON DELETE CASCADE,
-    FOREIGN KEY (shop_id, city_id)     REFERENCES shop (shop_id, city_id)
-        ON UPDATE CASCADE ON DELETE CASCADE
+    PRIMARY KEY (employee_id, shop_id)
 );
+
+CREATE FUNCTION trg_workplace_lock() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+    PERFORM pg_advisory_xact_lock(1718382451, 0);
+    RETURN NULL;
+END $$;
+
+CREATE FUNCTION trg_workplace_city() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+    IF TG_TABLE_NAME = 'employee_shop' THEN
+        IF EXISTS (SELECT 1 FROM employee e CROSS JOIN shop s
+                    WHERE e.employee_id = NEW.employee_id AND s.shop_id = NEW.shop_id
+                      AND e.city_id <> s.city_id) THEN
+            RAISE EXCEPTION 'Сотрудник может работать только в магазинах своего города' USING ERRCODE = '23514';
+        END IF;
+    ELSIF TG_TABLE_NAME = 'employee' THEN
+        IF EXISTS (SELECT 1 FROM employee_shop es JOIN shop s USING (shop_id)
+                    WHERE es.employee_id = NEW.employee_id AND s.city_id <> NEW.city_id) THEN
+            RAISE EXCEPTION 'Сначала измените места работы сотрудника' USING ERRCODE = '23514';
+        END IF;
+    ELSE
+        IF EXISTS (SELECT 1 FROM employee_shop es JOIN employee e USING (employee_id)
+                    WHERE es.shop_id = NEW.shop_id AND e.city_id <> NEW.city_id) THEN
+            RAISE EXCEPTION 'Город магазина не совпадает с городом его сотрудников' USING ERRCODE = '23514';
+        END IF;
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER workplace_lock BEFORE INSERT OR UPDATE OR DELETE ON employee_shop
+    FOR EACH STATEMENT EXECUTE FUNCTION trg_workplace_lock();
+CREATE TRIGGER workplace_lock BEFORE UPDATE OR DELETE ON employee
+    FOR EACH STATEMENT EXECUTE FUNCTION trg_workplace_lock();
+CREATE TRIGGER workplace_lock BEFORE UPDATE OR DELETE ON shop
+    FOR EACH STATEMENT EXECUTE FUNCTION trg_workplace_lock();
+CREATE TRIGGER workplace_city BEFORE INSERT OR UPDATE ON employee_shop
+    FOR EACH ROW EXECUTE FUNCTION trg_workplace_city();
+CREATE TRIGGER workplace_city BEFORE UPDATE OF city_id ON employee
+    FOR EACH ROW EXECUTE FUNCTION trg_workplace_city();
+CREATE TRIGGER workplace_city BEFORE UPDATE OF city_id ON shop
+    FOR EACH ROW EXECUTE FUNCTION trg_workplace_city();
+REVOKE ALL ON FUNCTION trg_workplace_lock(), trg_workplace_city() FROM PUBLIC;
 
 -- Учётные записи пользователей ИС (пароль хранится только в виде bcrypt-хеша)
 CREATE TABLE app_user (
@@ -144,7 +180,6 @@ CREATE TABLE shop_product (
     product_id   int           NOT NULL REFERENCES product,
     price        numeric(10,2) NOT NULL CHECK (price > 0),
     is_on_sale   boolean       NOT NULL DEFAULT true,   -- решение магазина (вручную)
-    is_available boolean       NOT NULL DEFAULT false,  -- хватает ли материалов (автоматически, триггер)
     PRIMARY KEY (shop_id, product_id)
 );
 

@@ -1,0 +1,36 @@
+   таблица    |   группа    | право  |               разрешённые столбцы                | запрещённые столбцы
+--------------+-------------+--------+--------------------------------------------------+---------------------
+ employee     | grp_florist | SELECT | employee_id, last_name, first_name, middle_name,.| birth_date, salary
+              |             |        |. hire_date, phone, email, position_id, city_id, .|
+              |             |        |.about, is_active                                 |
+ employee     | grp_manager | SELECT | employee_id, last_name, first_name, middle_name,.| birth_date, salary
+              |             |        |. hire_date, phone, email, position_id, city_id, .|
+              |             |        |.about, is_active                                 |
+ employee     | grp_seller  | SELECT | employee_id, last_name, first_name, middle_name,.| birth_date, salary
+              |             |        |. hire_date, phone, email, position_id, city_id, .|
+              |             |        |.about, is_active                                 |
+ feedback     | grp_seller  | UPDATE | rating, comment                                  | order_id, created_a.
+              |             |        |                                                  |.t
+ orders       | grp_florist | UPDATE | status, florist_id                               | order_id, shop_id, .
+              |             |        |                                                  |.customer_id, create.
+              |             |        |                                                  |.d_by, kind, created.
+              |             |        |                                                  |._at, due_at, courie.
+              |             |        |                                                  |.r_id, delivery_addr.
+              |             |        |                                                  |.ess, color_palette,.
+              |             |        |                                                  |. card_text, wishes,.
+              |             |        |                                                  |. assembly_started_a.
+              |             |        |                                                  |.t, assembly_finishe.
+              |             |        |                                                  |.d_at, completed_at
+ orders       | grp_seller  | UPDATE | status, courier_id                               | order_id, shop_id, .
+              |             |        |                                                  |.customer_id, create.
+              |             |        |                                                  |.d_by, kind, created.
+              |             |        |                                                  |._at, due_at, floris.
+              |             |        |                                                  |.t_id, delivery_addr.
+              |             |        |                                                  |.ess, color_palette,.
+              |             |        |                                                  |. card_text, wishes,.
+              |             |        |                                                  |. assembly_started_a.
+              |             |        |                                                  |.t, assembly_finishe.
+              |             |        |                                                  |.d_at, completed_at
+ shop_product | grp_manager | UPDATE | is_on_sale                                       | shop_id, product_id.
+              |             |        |                                                  |., price
+(7 rows)

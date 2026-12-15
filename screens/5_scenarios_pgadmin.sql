@@ -12,7 +12,7 @@ SELECT "сценарий", "магазин", "объект", "подробнос
       CROSS JOIN LATERAL (SELECT coalesce(sum(b.qty_left), 0) AS qty FROM stock_batch b
                            WHERE b.shop_id = sp.shop_id AND b.material_id = pm.material_id
                              AND (b.expires_on IS NULL OR b.expires_on >= current_date)) st
-     WHERE NOT sp.is_available AND st.qty < pm.quantity
+     WHERE st.qty < pm.quantity
      GROUP BY s.name, p.name
     UNION ALL
     SELECT 2, 'Заявка на закупку', s.name, m.name,

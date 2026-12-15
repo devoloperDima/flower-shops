@@ -1,5 +1,4 @@
-"""Этап 6: планы EXPLAIN ANALYZE «до/после» индексов на копии БД с 500 тыс. заказов.
-Сохраняет вывод в out/6*_*.txt и сводку времени в out/6_timings.json."""
+
 import importlib.util, json, pathlib, re, sys
 import psycopg2
 

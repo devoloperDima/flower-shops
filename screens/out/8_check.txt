@@ -1,0 +1,24 @@
+--- менеджер manager.popova
+SET
+  current_user  | заказов видно
+----------------+---------------
+ manager.popova |             0
+(1 row)
+
+psql:/Users/yuriichernigovtsev/Documents/Мирэа/flower-shops/screens/8_check.sql:5: ERROR:  permission denied for table employee
+psql:/Users/yuriichernigovtsev/Documents/Мирэа/flower-shops/screens/8_check.sql:6: ERROR:  permission denied for table app_user
+RESET
+--- флорист florist.morozova
+SET
+psql:/Users/yuriichernigovtsev/Documents/Мирэа/flower-shops/screens/8_check.sql:10: ERROR:  permission denied for table orders
+psql:/Users/yuriichernigovtsev/Documents/Мирэа/flower-shops/screens/8_check.sql:11: ERROR:  permission denied for table orders
+RESET
+--- аналитик analyst
+SET
+ сотрудников видно
+-------------------
+                20
+(1 row)
+
+psql:/Users/yuriichernigovtsev/Documents/Мирэа/flower-shops/screens/8_check.sql:16: ERROR:  permission denied for table orders
+RESET

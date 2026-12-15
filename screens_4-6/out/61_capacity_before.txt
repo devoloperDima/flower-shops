@@ -3,13 +3,13 @@ EXPLAIN (ANALYZE, BUFFERS)
 SELECT order_id, due_at FROM orders
             WHERE shop_id = 2 AND status NOT IN ('completed','cancelled')
               AND due_at BETWEEN now() - interval '1 day' AND now() + interval '1 day';
-Gather  (cost=1000.00..13843.54 rows=2 width=16) (actual time=0.113..14.267 rows=3.00 loops=1)
+Gather  (cost=1000.00..13841.54 rows=2 width=16) (actual time=0.121..15.108 rows=2.00 loops=1)
   Workers Planned: 2
   Workers Launched: 2
-  Buffers: shared hit=6594
-  ->  Parallel Seq Scan on orders  (cost=0.00..12843.34 rows=1 width=16) (actual time=7.044..11.436 rows=1.00 loops=3)
+  Buffers: shared hit=6592
+  ->  Parallel Seq Scan on orders  (cost=0.00..12841.34 rows=1 width=16) (actual time=7.587..12.218 rows=0.67 loops=3)
         Filter: ((status <> ALL ('{completed,cancelled}'::order_status[])) AND (shop_id = 2) AND (due_at >= (now() - '1 day'::interval)) AND (due_at <= (now() + '1 day'::interval)))
         Rows Removed by Filter: 166808
-        Buffers: shared hit=6594
-Planning Time: 0.060 ms
-Execution Time: 14.275 ms
+        Buffers: shared hit=6592
+Planning Time: 0.062 ms
+Execution Time: 15.115 ms

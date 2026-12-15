@@ -1,0 +1,29 @@
+CREATE FUNCTION
+ № |       роль       |                  операция                   |                результат
+---+------------------+---------------------------------------------+-----------------------------------------
+ 1 | manager.popova   | SELECT count(*) FROM orders                 | разрешено (строк: 1)
+ 2 | manager.popova   | SELECT last_name, phone FROM employee LIMIT.| разрешено (строк: 0)
+   |                  |. 1                                          |
+ 3 | manager.popova   | SELECT salary FROM employee LIMIT 1         | ЗАПРЕЩЕНО: permission denied for table .
+   |                  |                                             |.employee
+ 4 | manager.popova   | SELECT * FROM app_user LIMIT 1              | ЗАПРЕЩЕНО: permission denied for table .
+   |                  |                                             |.app_user
+ 5 | manager.popova   | UPDATE orders SET wishes = wishes WHERE ord.| разрешено (строк: 0)
+   |                  |.er_id = 1                                   |
+ 6 | florist.morozova | UPDATE orders SET status = status WHERE ord.| разрешено (строк: 0)
+   |                  |.er_id = 1                                   |
+ 7 | florist.morozova | UPDATE orders SET wishes = wishes WHERE ord.| ЗАПРЕЩЕНО: permission denied for table .
+   |                  |.er_id = 1                                   |.orders
+ 8 | florist.morozova | DELETE FROM orders WHERE order_id = 1       | ЗАПРЕЩЕНО: permission denied for table .
+   |                  |                                             |.orders
+ 9 | seller.semenov   | SELECT count(*) FROM stock_batch            | ЗАПРЕЩЕНО: permission denied for table .
+   |                  |                                             |.stock_batch
+ 1.| seller.semenov   | DELETE FROM orders WHERE order_id = 1       | ЗАПРЕЩЕНО: permission denied for table .
+.0 |                  |                                             |.orders
+ 1.| analyst          | SELECT salary FROM employee LIMIT 1         | разрешено (строк: 1)
+.1 |                  |                                             |
+ 1.| analyst          | DELETE FROM orders WHERE order_id = 1       | ЗАПРЕЩЕНО: permission denied for table .
+.2 |                  |                                             |.orders
+ 1.| analyst          | INSERT INTO city (name) VALUES ('Казань')   | ЗАПРЕЩЕНО: permission denied for table .
+.3 |                  |                                             |.city
+(13 rows)

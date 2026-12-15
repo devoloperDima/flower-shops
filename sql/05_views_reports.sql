@@ -56,7 +56,7 @@ HAVING array_agg(es.shop_id) && fn_my_shops();
 CREATE VIEW v_assortment AS
 SELECT sp.shop_id, s.name AS shop_name, pr.product_id, pr.name AS product,
        c.category_id, c.name AS category, sp.price, pr.assembly_minutes,
-       sp.is_on_sale, sp.is_available,
+       sp.is_on_sale, fn_max_producible(sp.shop_id, sp.product_id) > 0 AS is_available,
        fn_max_producible(sp.shop_id, sp.product_id) AS can_make,
        pr.description
   FROM shop_product sp
@@ -99,10 +99,11 @@ SELECT b.batch_id, b.shop_id, s.name AS shop_name, m.name AS material, b.qty_lef
 
 -- Сумма заказа
 CREATE VIEW v_order_total AS
-SELECT order_id, sum(quantity * unit_price) AS total,
-       sum(quantity) AS items_count
-  FROM order_item
- GROUP BY order_id;
+SELECT oi.order_id, sum(oi.quantity * oi.unit_price) AS total,
+       sum(oi.quantity) AS items_count
+  FROM order_item oi JOIN orders o USING (order_id)
+ WHERE o.shop_id = ANY (fn_my_shops())
+ GROUP BY oi.order_id;
 
 -- Сводка по заказам
 CREATE VIEW v_order_summary AS
@@ -282,6 +283,38 @@ $$;
 CREATE VIEW v_employee_performance_month AS
 SELECT * FROM fn_employee_performance(date_trunc('month', current_date)::date, current_date);
 
+CREATE FUNCTION fn_report_network(p_from date, p_to date)
+RETURNS TABLE (orders_completed bigint, revenue numeric, avg_check numeric, revenue_this_month numeric)
+LANGUAGE sql STABLE AS $$
+    SELECT count(*), coalesce(sum(t.total), 0), round(avg(t.total), 2),
+           coalesce(sum(t.total) FILTER (WHERE o.completed_at >= date_trunc('month', now())), 0)
+      FROM orders o JOIN v_order_total t USING (order_id)
+     WHERE o.status = 'completed' AND o.completed_at >= p_from AND o.completed_at < p_to + 1;
+$$;
+
+CREATE FUNCTION fn_report_monthly(p_from date, p_to date)
+RETURNS TABLE (month date, shop_name text, orders_completed bigint, revenue numeric)
+LANGUAGE sql STABLE AS $$
+    SELECT date_trunc('month', o.completed_at)::date, s.name::text, count(*), sum(t.total)
+      FROM orders o JOIN shop s USING (shop_id) JOIN v_order_total t USING (order_id)
+     WHERE o.status = 'completed' AND o.completed_at >= p_from AND o.completed_at < p_to + 1
+     GROUP BY 1, 2 ORDER BY 1, 2;
+$$;
+
+CREATE FUNCTION fn_report_popularity(p_from date, p_to date)
+RETURNS TABLE (product_id int, product text, category text, orders_count bigint,
+               units_sold numeric, revenue numeric, popularity_rank bigint)
+LANGUAGE sql STABLE AS $$
+    SELECT p.product_id, p.name::text, c.name::text, count(DISTINCT oi.order_id),
+           coalesce(sum(oi.quantity), 0), coalesce(sum(oi.quantity * oi.unit_price), 0),
+           dense_rank() OVER (ORDER BY coalesce(sum(oi.quantity), 0) DESC)
+      FROM product p JOIN category c USING (category_id)
+      LEFT JOIN order_item oi ON oi.product_id = p.product_id AND EXISTS (
+          SELECT 1 FROM orders o WHERE o.order_id = oi.order_id AND o.status = 'completed'
+           AND o.completed_at >= p_from AND o.completed_at < p_to + 1)
+     GROUP BY p.product_id, p.name, c.name ORDER BY 7, 2;
+$$;
+
 -- ---------------------------------------------------------------------
 -- Права на представления и отчёты (администратор и аналитик получают их
 -- автоматически через ALTER DEFAULT PRIVILEGES этапа 3)
@@ -290,5 +323,7 @@ GRANT SELECT ON v_shop_info, v_employee_public, v_assortment, v_order_summary, v
     TO grp_manager, grp_florist, grp_seller;
 GRANT SELECT ON v_stock, v_batches_expiring TO grp_manager, grp_florist;
 GRANT EXECUTE ON FUNCTION fn_report_revenue(date, date), fn_employee_performance(date, date),
-                          fn_distance_km(numeric, numeric, numeric, numeric)
+                          fn_distance_km(numeric, numeric, numeric, numeric),
+                          fn_report_network(date, date), fn_report_monthly(date, date),
+                          fn_report_popularity(date, date)
     TO grp_analyst;

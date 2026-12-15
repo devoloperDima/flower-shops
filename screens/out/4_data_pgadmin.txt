@@ -1,0 +1,27 @@
+      таблица      | строк
+-------------------+-------
+ app_user          |    10
+ category          |     5
+ city              |     2
+ customer          |    15
+ employee          |    20
+ employee_shop     |    30
+ feedback          |   253
+ material          |    20
+ material_type     |     7
+ order_exclusion   |     2
+ order_item        |   596
+ order_status_log  |   850
+ orders            |   427
+ position          |     6
+ product           |    12
+ product_material  |    45
+ purchase_request  |     7
+ shop              |     6
+ shop_format       |     4
+ shop_product      |    65
+ stock_batch       |   115
+ stock_movement    |   115
+ supplier          |     4
+ supplier_material |    23
+(24 rows)

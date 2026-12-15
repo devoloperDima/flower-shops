@@ -5,10 +5,10 @@
 <div><label class="form-label small mb-0">по</label><input type="date" name="to" value="{{ d_to }}" class="form-control form-control-sm"></div><button class="btn btn-sm btn-flora">Сформировать</button>
 <a class="btn btn-sm btn-success" href="{{ url_for('reports_export', **{'from': d_from, 'to': d_to}) }}">⬇ Выгрузить в Excel</a></form></div>
 <div class="row g-3 mb-3">
-  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Общий доход сети (всё время)</div><div class="stat">{{ d.network.revenue|money }}</div></div></div>
+  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Общий доход сети за период</div><div class="stat">{{ d.network.revenue|money }}</div></div></div>
   <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Выполнено заказов</div><div class="stat">{{ d.network.orders_completed }}</div></div></div>
   <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Средний чек</div><div class="stat">{{ d.network.avg_check|money }}</div></div></div>
-  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Доход за текущий месяц</div><div class="stat">{{ d.network.revenue_this_month|money }}</div></div></div>
+  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">Текущий месяц в пределах периода</div><div class="stat">{{ d.network.revenue_this_month|money }}</div></div></div>
 </div>
 <div class="row g-3 mb-3">
   <div class="col-lg-5"><div class="card p-3"><h6>Доход магазинов за период</h6>

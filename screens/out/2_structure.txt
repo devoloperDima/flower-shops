@@ -1,0 +1,42 @@
+                Table "public.employee_shop"
+   Column    |  Type   | Collation | Nullable |   Default
+-------------+---------+-----------+----------+--------------
+ employee_id | integer |           | not null |
+ shop_id     | integer |           | not null |
+ since       | date    |           | not null | CURRENT_DATE
+Indexes:
+    "employee_shop_pkey" PRIMARY KEY, btree (employee_id, shop_id)
+    "idx_employee_shop_shop" btree (shop_id)
+Foreign-key constraints:
+    "employee_shop_employee_id_fkey" FOREIGN KEY (employee_id) REFERENCES employee(employee_id) ON DELETE CASCADE
+    "employee_shop_shop_id_fkey" FOREIGN KEY (shop_id) REFERENCES shop(shop_id) ON DELETE CASCADE
+Triggers:
+    workplace_city BEFORE INSERT OR UPDATE ON employee_shop FOR EACH ROW EXECUTE FUNCTION trg_workplace_city()
+    workplace_lock BEFORE INSERT OR DELETE OR UPDATE ON employee_shop FOR EACH STATEMENT EXECUTE FUNCTION trg_workplace_lock()
+
+                                           Table "public.app_user"
+     Column      |           Type           | Collation | Nullable |                 Default
+-----------------+--------------------------+-----------+----------+------------------------------------------
+ user_id         | integer                  |           | not null | nextval('app_user_user_id_seq'::regclass.
+                 |                          |           |          |.)
+ employee_id     | integer                  |           | not null |
+ login           | character varying(50)    |           | not null |
+ password_hash   | text                     |           | not null |
+ is_active       | boolean                  |           | not null | false
+ failed_attempts | smallint                 |           | not null | 0
+ created_at      | timestamp with time zone |           | not null | now()
+ last_login_at   | timestamp with time zone |           |          |
+Indexes:
+    "app_user_pkey" PRIMARY KEY, btree (user_id)
+    "app_user_employee_id_key" UNIQUE CONSTRAINT, btree (employee_id)
+    "app_user_login_key" UNIQUE CONSTRAINT, btree (login)
+Check constraints:
+    "app_user_login_check" CHECK (login::text ~ '^[a-z0-9_.]{3,50}$'::text)
+    "app_user_password_hash_check" CHECK (password_hash ~~ '$2%'::text)
+Foreign-key constraints:
+    "app_user_employee_id_fkey" FOREIGN KEY (employee_id) REFERENCES employee(employee_id) ON DELETE CASCADE
+Policies:
+    POLICY "admin_all"
+      TO grp_admin
+      USING (true)
+      WITH CHECK (true)

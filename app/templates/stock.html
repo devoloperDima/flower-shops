@@ -18,7 +18,7 @@
 </tbody></table></div>
 
 <div class="tab-pane fade" id="t2">
-{% if mgr %}<form method="post" class="mb-2"><input type="hidden" name="action" value="maintenance"><button class="btn btn-sm btn-outline-danger">Списать просроченные партии</button> <span class="small text-muted">(процедура sp_daily_maintenance; в рабочем режиме запускается по расписанию)</span></form>{% endif %}
+{% if mgr %}<form method="post" class="mb-2"><input type="hidden" name="action" value="maintenance"><button class="btn btn-sm btn-outline-danger">Списать просроченные партии доступных магазинов</button></form>{% endif %}
 <table class="table table-sm"><thead><tr><th>Партия</th><th>Магазин</th><th>Материал</th><th>Остаток</th><th>Поступила</th><th>Годна до</th><th>Осталось дней</th><th>Поставщик</th></tr></thead><tbody>
 {% for b in expiring %}<tr class="{{ 'table-danger' if b.days_left < 0 else 'table-warning' }}"><td>{{ b.batch_id }}</td><td>{{ b.shop_name }}</td><td>{{ b.material }}</td><td>{{ b.qty_left|round(1) }} {{ b.unit }}</td><td>{{ b.received_on.strftime('%d.%m.%Y') }}</td><td>{{ b.expires_on.strftime('%d.%m.%Y') }}</td><td>{{ b.days_left if b.days_left >= 0 else 'просрочено' }}</td><td>{{ b.supplier or '' }}</td></tr>
 {% else %}<tr><td colspan="8" class="text-muted">Нет партий с истекающим сроком</td></tr>{% endfor %}</tbody></table></div>

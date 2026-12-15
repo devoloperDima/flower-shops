@@ -1,0 +1,27 @@
+      таблица      | админ | аналитик | менеджер | флорист | продавец
+-------------------+-------+----------+----------+---------+----------
+ app_user          | RIUD  | —        | —        | —       | —
+ category          | RIUD  | R        | R        | R       | R
+ city              | RIUD  | R        | R        | R       | R
+ customer          | RIUD  | R        | RIU      | —       | RIU
+ employee          | RIUD  | R        | R*       | R*      | R*
+ employee_shop     | RIUD  | R        | R        | R       | R
+ feedback          | RIUD  | R        | RIUD     | R       | RIU*
+ material          | RIUD  | R        | R        | R       | R
+ material_type     | RIUD  | R        | R        | R       | R
+ order_exclusion   | RIUD  | R        | RIUD     | R       | RI
+ order_item        | RIUD  | R        | RIUD     | R       | RI
+ order_status_log  | RIUD  | R        | R        | R       | R
+ orders            | RIUD  | R        | RIUD     | RU*     | RIU*
+ position          | RIUD  | R        | R        | R       | R
+ product           | RIUD  | R        | R        | R       | R
+ product_material  | RIUD  | R        | R        | R       | R
+ purchase_request  | RIUD  | R        | RIUD     | RI      | —
+ shop              | RIUD  | R        | R        | R       | R
+ shop_format       | RIUD  | R        | R        | R       | R
+ shop_product      | RIUD  | R        | RU*      | R       | R
+ stock_batch       | RIUD  | R        | RIU      | R       | —
+ stock_movement    | RIUD  | R        | RI       | —       | —
+ supplier          | RIUD  | R        | R        | R       | —
+ supplier_material | RIUD  | R        | R        | R       | —
+(24 rows)

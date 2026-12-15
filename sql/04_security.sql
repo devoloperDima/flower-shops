@@ -25,6 +25,23 @@ BEGIN
     RETURN v_id;
 END $$;
 
+-- Проверки внутри SECURITY DEFINER опираются на сотрудника сеанса, а не владельца функции.
+CREATE FUNCTION fn_actor_group() RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+    SELECT CASE WHEN (SELECT rolsuper FROM pg_roles WHERE rolname = session_user) THEN 'grp_admin'
+    ELSE (SELECT p.db_group FROM app_user u JOIN employee e USING (employee_id)
+            JOIN position p USING (position_id)
+           WHERE e.employee_id = current_employee_id() AND u.is_active AND e.is_active
+             AND u.failed_attempts < 5) END;
+$$;
+
+CREATE FUNCTION fn_can_access_shop(p_shop int) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+    SELECT coalesce(fn_actor_group() IN ('grp_admin', 'grp_analyst')
+        OR (fn_actor_group() IS NOT NULL AND EXISTS (SELECT 1 FROM employee_shop
+             WHERE employee_id = current_employee_id() AND shop_id = p_shop)), false);
+$$;
+
 -- Состоит ли текущая роль в группе (с учётом SET ROLE)
 CREATE FUNCTION fn_has_group(p_group text) RETURNS boolean
 LANGUAGE sql STABLE AS $$
@@ -159,6 +176,7 @@ ALTER TABLE order_status_log  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE feedback          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE employee          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_user          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE customer          ENABLE ROW LEVEL SECURITY;
 
 -- Администратор видит и меняет всё, аналитик — читает всё
 DO $$
@@ -167,7 +185,7 @@ DECLARE
 BEGIN
     FOREACH t IN ARRAY ARRAY['shop_product', 'stock_batch', 'stock_movement', 'purchase_request',
                              'orders', 'order_item', 'order_exclusion', 'order_status_log',
-                             'feedback', 'employee', 'app_user']
+                             'feedback', 'employee', 'app_user', 'customer']
     LOOP
         EXECUTE format('CREATE POLICY admin_all ON %I TO grp_admin USING (true) WITH CHECK (true)', t);
         IF t <> 'app_user' THEN
@@ -175,6 +193,13 @@ BEGIN
         END IF;
     END LOOP;
 END $$;
+
+CREATE POLICY staff_read ON customer FOR SELECT TO grp_manager, grp_seller
+    USING (EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = customer.customer_id));
+CREATE POLICY staff_insert ON customer FOR INSERT TO grp_manager, grp_seller WITH CHECK (true);
+CREATE POLICY staff_update ON customer FOR UPDATE TO grp_manager, grp_seller
+    USING (EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = customer.customer_id))
+    WITH CHECK (EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = customer.customer_id));
 
 -- Ассортимент: только свои магазины
 CREATE POLICY staff_read ON shop_product FOR SELECT
